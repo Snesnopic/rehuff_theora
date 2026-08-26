@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace{
 
@@ -52,6 +53,33 @@ rehuff_theora::Status run(const std::string &_in,const std::string &_out,
   return st;
 }
 
+// counts the distinct ogg logical streams in a file, by serial number
+int stream_count(const std::string &_path){
+  std::FILE *f=std::fopen(_path.c_str(),"rb");
+  if(f==nullptr)return -1;
+  std::vector<unsigned long> seen;
+  int c=0;
+  unsigned char win[4]={0,0,0,0};
+  long pos=0;
+  int ch;
+  while((ch=std::fgetc(f))!=EOF){
+    win[0]=win[1];win[1]=win[2];win[2]=win[3];win[3]=(unsigned char)ch;
+    pos++;
+    if(win[0]=='O'&&win[1]=='g'&&win[2]=='g'&&win[3]=='S'){
+      unsigned char hdr[24];
+      if(std::fread(hdr,1,sizeof(hdr),f)!=sizeof(hdr))break;
+      unsigned long serial=(unsigned long)hdr[10]|(unsigned long)hdr[11]<<8
+       |(unsigned long)hdr[12]<<16|(unsigned long)hdr[13]<<24;
+      bool known=false;
+      for(size_t i=0;i<seen.size();i++)if(seen[i]==serial)known=true;
+      if(!known){seen.push_back(serial);c++;}
+      std::fseek(f,pos+4,SEEK_SET);
+    }
+  }
+  std::fclose(f);
+  return c;
+}
+
 long file_size(const std::string &_path){
   std::FILE *f=std::fopen(_path.c_str(),"rb");
   if(f==nullptr)return -1;
@@ -78,6 +106,17 @@ int main(int _argc,char **_argv){
   check(noise==0,"default options write nothing to stderr");
   check(file_size(out)>0,"recompress produced output");
   check(file_size(out)<file_size(good),"output is smaller than input");
+
+  // a multiplexed file must come out with every logical stream it went in with
+  const std::string skel=data_path(dir,"skel.ogv");
+  const std::string skelout=data_path(tmp,"api_test_skel.ogv");
+  if(file_size(skel)>0){
+    st=run(skel,skelout,rehuff_theora::Options{},&noise);
+    check(st==rehuff_theora::Status::ok,"recompress succeeds on skel.ogv");
+    check(stream_count(skelout)==stream_count(skel),
+     "every logical stream survives the rewrite");
+    check(file_size(skelout)<file_size(skel),"multiplexed output is smaller");
+  }
 
   // a truncated file must come back as a status, not as exit()
   const std::string trunc=data_path(tmp,"api_test_trunc.ogv");

@@ -394,7 +394,7 @@ long tok_vecs_init(std::vector<oc_tok_vec> &_dc_vecs,
 
 typedef struct th_rehuff_ctx      th_rehuff_ctx;
 typedef struct page_queue         page_queue;
-typedef struct ov_passthrough_ctx ov_passthrough_ctx;
+typedef struct passthrough_ctx passthrough_ctx;
 
 struct th_rehuff_ctx{
   ogg_stream_state  to;
@@ -519,32 +519,35 @@ struct page_queue{
   unsigned char  data[1];
 };
 
-struct ov_passthrough_ctx{
+struct passthrough_ctx{
+  /*Samples per second, used to turn a granule position into a time.
+    Zero for a codec we do not know, whose pages are forwarded in input
+     order instead.*/
   long              rate;
   long              serialno;
   page_queue       *head;
   page_queue       *tail;
 
-  ov_passthrough_ctx(long _rate,long _serialno);
-  ~ov_passthrough_ctx();
-  ov_passthrough_ctx(const ov_passthrough_ctx &)=delete;
-  ov_passthrough_ctx &operator=(const ov_passthrough_ctx &)=delete;
+  passthrough_ctx(long _rate,long _serialno);
+  ~passthrough_ctx();
+  passthrough_ctx(const passthrough_ctx &)=delete;
+  passthrough_ctx &operator=(const passthrough_ctx &)=delete;
 };
 
-static int ov_passthrough_queuepage(ov_passthrough_ctx *_ctx,ogg_page *_og);
-static page_queue *ov_passthrough_dequeuepage(ov_passthrough_ctx *_ctx);
+static int passthrough_queuepage(passthrough_ctx *_ctx,ogg_page *_og);
+static page_queue *passthrough_dequeuepage(passthrough_ctx *_ctx);
 
-ov_passthrough_ctx::ov_passthrough_ctx(long _rate,long _serialno){
+passthrough_ctx::passthrough_ctx(long _rate,long _serialno){
   rate=_rate;
   serialno=_serialno;
   head=tail=NULL;
 }
 
-ov_passthrough_ctx::~ov_passthrough_ctx(){
-  while(tail!=NULL)_ogg_free(ov_passthrough_dequeuepage(this));
+passthrough_ctx::~passthrough_ctx(){
+  while(tail!=NULL)_ogg_free(passthrough_dequeuepage(this));
 }
 
-static int ov_passthrough_queuepage(ov_passthrough_ctx *_ctx,ogg_page *_og){
+static int passthrough_queuepage(passthrough_ctx *_ctx,ogg_page *_og){
   page_queue *oq;
   /*Only queue pages that belong to our stream.*/
   if(ogg_page_serialno(_og)!=_ctx->serialno)return 0;
@@ -565,7 +568,7 @@ static int ov_passthrough_queuepage(ov_passthrough_ctx *_ctx,ogg_page *_og){
   return 1;
 }
 
-static page_queue *ov_passthrough_dequeuepage(ov_passthrough_ctx *_ctx){
+static page_queue *passthrough_dequeuepage(passthrough_ctx *_ctx){
   page_queue *oq;
   oq=_ctx->tail;
   _ctx->tail=oq->prev;
@@ -579,9 +582,13 @@ static page_queue *ov_passthrough_dequeuepage(ov_passthrough_ctx *_ctx){
 // oc_process_bos1. all it ever computed was the granule position over the
 // sample rate, so compute it here, with the same handling of a granule
 // position that overflowed into the sign bit.
-static double ov_passthrough_pagetime(ov_passthrough_ctx *_ctx,int _flush){
+static double passthrough_pagetime(passthrough_ctx *_ctx,int _flush){
   ogg_int64_t granulepos;
   if(_ctx->tail==NULL)return -2;
+  // an unknown codec gives us no way to turn a granule position into a time,
+  // so its pages go out as they arrive, which keeps them where the input had
+  // them
+  if(_ctx->rate<=0)return -1;
   granulepos=ogg_page_granulepos(&_ctx->tail->page);
   if(granulepos==-1)return -1;
   if(granulepos>=0)return (double)granulepos/_ctx->rate;
@@ -593,10 +600,10 @@ static double ov_passthrough_pagetime(ov_passthrough_ctx *_ctx,int _flush){
   }
 }
 
-static size_t ov_passthrough_writepage(ov_passthrough_ctx *_ctx,FILE *_out){
+static size_t passthrough_writepage(passthrough_ctx *_ctx,FILE *_out){
   page_queue *oq;
   size_t      ret;
-  oq=ov_passthrough_dequeuepage(_ctx);
+  oq=passthrough_dequeuepage(_ctx);
   ret=fwrite(oq->data,1,oq->page.header_len+oq->page.body_len,_out);
   _ogg_free(oq);
   return ret;
@@ -612,6 +619,10 @@ struct stream_ctx_vtbl{
   stream_pagein_func    pagein;
   stream_pagetime_func  pagetime;
   stream_writepage_func writepage;
+  /*Whether this stream can produce a page time, and so takes part in choosing
+     which stream to write next. A forwarded stream of an unknown codec cannot,
+     and must not be waited for.*/
+  int                   timed;
 };
 
 struct stream_ctx{
@@ -622,15 +633,18 @@ struct stream_ctx{
 // the contexts are held by pointer so that growing a list never moves them:
 // every stream_ctx keeps a raw pointer to one
 typedef std::vector<std::unique_ptr<th_rehuff_ctx>>      rehuff_list;
-typedef std::vector<std::unique_ptr<ov_passthrough_ctx>> passthrough_list;
+typedef std::vector<std::unique_ptr<passthrough_ctx>> passthrough_list;
 typedef std::vector<stream_ctx>                          stream_list;
 
 static void write_pages(stream_list &_sos,int _flush,FILE *_out){
   double min_time;
   int    min_si;
   int    nready;
+  int    ntimed;
   int    si;
   const int _nsos=(int)_sos.size();
+  ntimed=0;
+  for(si=0;si<_nsos;si++)if(_sos[si].vtbl->timed)ntimed++;
   for(;;){
     min_time=DBL_MAX;
     min_si=-1;
@@ -658,7 +672,7 @@ static void write_pages(stream_list &_sos,int _flush,FILE *_out){
     }
     /*If everyone has a data page, or we are flushing the last pages and
        there's at least one, write out the earliest.*/
-    if(nready==_nsos||_flush&&nready>0){
+    if(nready==ntimed||_flush&&nready>0){
       (*_sos[min_si].vtbl->writepage)(_sos[min_si].ctx,_out);
     }
     else break;
@@ -668,19 +682,31 @@ static void write_pages(stream_list &_sos,int _flush,FILE *_out){
 static const stream_ctx_vtbl TH_REHUFF0_VTBL={
   (stream_pagein_func)th_rehuff_pagein0,
   NULL,
-  NULL
+  NULL,
+  1
 };
 
 static const stream_ctx_vtbl TH_REHUFF1_VTBL={
   (stream_pagein_func)th_rehuff_pagein1,
   (stream_pagetime_func)th_rehuff_pagetime,
-  (stream_writepage_func)th_rehuff_writepage
+  (stream_writepage_func)th_rehuff_writepage,
+  1
 };
 
-static const stream_ctx_vtbl OV_PASSTHROUGH_VTBL={
-  (stream_pagein_func)ov_passthrough_queuepage,
-  (stream_pagetime_func)ov_passthrough_pagetime,
-  (stream_writepage_func)ov_passthrough_writepage
+static const stream_ctx_vtbl PASSTHROUGH_VTBL={
+  (stream_pagein_func)passthrough_queuepage,
+  (stream_pagetime_func)passthrough_pagetime,
+  (stream_writepage_func)passthrough_writepage,
+  1
+};
+
+/*A stream we cannot time. Same queue, but its pages are written as soon as they
+   arrive and it never holds up the streams we can time.*/
+static const stream_ctx_vtbl FORWARD_VTBL={
+  (stream_pagein_func)passthrough_queuepage,
+  (stream_pagetime_func)passthrough_pagetime,
+  (stream_writepage_func)passthrough_writepage,
+  0
 };
 
 static void stream_ctx_add(stream_list &_sos,const stream_ctx_vtbl *_vtbl,
@@ -706,8 +732,12 @@ static int queue_page(stream_list &_sos,ogg_page *_og){
   size_t si;
   /*This can be done blindly; a stream won't accept a page that doesn't belong
      to it.*/
+  // upstream stopped at the first stream whose pagein returned zero, but zero
+  // means "took it" for a theora stream and "not mine" for a queued one, so a
+  // queued stream sitting before another one swallowed the dispatch and the
+  // streams after it lost every page
   for(si=0;si<_sos.size();si++){
-    if(!(*_sos[si].vtbl->pagein)(_sos[si].ctx,_og))break;
+    (*_sos[si].vtbl->pagein)(_sos[si].ctx,_og);
   }
   return 0;
 }
@@ -783,6 +813,9 @@ static void oc_process_bos1(std::FILE *_log,ogg_page *_og,
       ogg_stream_pageout(&rehuff->tp,&rehuff->og);
       th_rehuff_copy_page_data(rehuff);
       rehuff->page_ready=1;
+      // added here, on its own bos page, so the output keeps the input's bos
+      // order. a skeleton stream in particular has to stay the first one.
+      stream_ctx_add(_sos,&TH_REHUFF1_VTBL,rehuff);
     }
   }
   else{
@@ -796,14 +829,21 @@ static void oc_process_bos1(std::FILE *_log,ogg_page *_og,
       // vorbis_dsp_state it had left untouched. the sample rate is the only
       // thing the passthrough ever needed out of it.
       _passthroughs.push_back(
-       std::make_unique<ov_passthrough_ctx>(vi.rate,test.serialno));
-      ov_passthrough_ctx *passthrough=_passthroughs.back().get();
-      stream_ctx_add(_sos,&OV_PASSTHROUGH_VTBL,passthrough);
-      ov_passthrough_queuepage(passthrough,_og);
+       std::make_unique<passthrough_ctx>(vi.rate,test.serialno));
+      passthrough_ctx *passthrough=_passthroughs.back().get();
+      stream_ctx_add(_sos,&PASSTHROUGH_VTBL,passthrough);
+      passthrough_queuepage(passthrough,_og);
     }
     else{
-      oc_logf(_log,"Warning: Ignoring unknown stream with serialno 0x%08lX\n",
+      /*Not a codec we know. We cannot re-time its pages, but dropping the
+         stream would lose data, so forward it untouched.*/
+      oc_logf(_log,"Forwarding unknown stream with serialno 0x%08lX\n",
        test.serialno);
+      _passthroughs.push_back(
+       std::make_unique<passthrough_ctx>(0,test.serialno));
+      passthrough_ctx *forward=_passthroughs.back().get();
+      stream_ctx_add(_sos,&FORWARD_VTBL,forward);
+      passthrough_queuepage(forward,_og);
     }
     vorbis_info_clear(&vi);
   }
@@ -1107,9 +1147,6 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
     /*Parse the headers.*/
     sos.clear();
     passthroughs.clear();
-    for(ri=0;ri<rehuffs.size();ri++){
-      stream_ctx_add(sos,&TH_REHUFF1_VTBL,rehuffs[ri].get());
-    }
     /*Only interested in Theora streams.
       Vorbis streams are passed through.
       All others are ignored, since we don't know how to re-mux them.*/

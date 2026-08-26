@@ -10,3 +10,4 @@ cmake-build-*/
 # small fixtures are tracked so ci can run the golden gate
 !tests/data/tiny.ogv
 !tests/data/static.ogv
+!tests/data/skel.ogv

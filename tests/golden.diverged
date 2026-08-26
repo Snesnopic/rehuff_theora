@@ -2,4 +2,5 @@
 # expected hash and the defect that made the reference wrong. golden.sha256
 # keeps the reference hash, so the provenance of the gate stays intact and
 # every divergence is an explicit, reviewed decision rather than a re-record.
-real1.ogv  9491febfdeacfbb14b3fa4b9be46717275c5e2d08f3e0c61c4811c8f6355e745  pic_y was written flipped twice, shifting the picture 2 rows
+skel.ogv   da305181ef6c7a2f7edd50566c05f877a3eb4478d9cf9a2430595f13e1916621  the skeleton stream is forwarded instead of dropped
+real1.ogv  bde3858c757c4f42e7d071c77c389decda1ba9824f881d67a195f1b5ea68caac  pic_y flip, plus the skeleton stream is forwarded instead of dropped
