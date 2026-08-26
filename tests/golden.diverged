@@ -4,3 +4,4 @@
 # every divergence is an explicit, reviewed decision rather than a re-record.
 skel.ogv   da305181ef6c7a2f7edd50566c05f877a3eb4478d9cf9a2430595f13e1916621  the skeleton stream is forwarded instead of dropped
 real1.ogv  bde3858c757c4f42e7d071c77c389decda1ba9824f881d67a195f1b5ea68caac  pic_y flip, plus the skeleton stream is forwarded instead of dropped
+static.ogv cc8794184ba5cbdf2490a42b6aa6d89fb1e888f94bad576f5b4f32c74157b1aa  data pages were dropped entirely, and dropped frames after the last coded one were rejected

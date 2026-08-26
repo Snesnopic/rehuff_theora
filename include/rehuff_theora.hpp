@@ -44,7 +44,9 @@ enum class Status{
   /** The first page carrying complete packets had no granule position. */
   granulepos_missing,
   /** The recomputed initial granule position disagrees with the input. */
-  granulepos_mismatch
+  granulepos_mismatch,
+  /** A frame could not be re-encoded, so the output would have been truncated. */
+  recode_failed
 };
 
 /**

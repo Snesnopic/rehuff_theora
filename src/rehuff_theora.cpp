@@ -471,7 +471,8 @@ static int th_rehuff_pagein1(th_rehuff_ctx *_ctx,ogg_page *_og){
   ogg_packet op;
   int        ret;
   ret=ogg_stream_pagein(&_ctx->to,_og);
-  if(ret<0)return ret;
+  // a mismatched serial number just means the page is not ours
+  if(ret<0)return 0;
   /*Recode all the packets available.*/
   while(ogg_stream_packetout(&_ctx->to,&op)>0){
     int err;
@@ -728,8 +729,12 @@ size_t buffer_data(FILE *_fin,ogg_sync_state *_oy){
 }
 
 /*Push a page into the appropriate steam.*/
+// returns the first failure reported by a stream, zero if every stream was
+// happy or the page belonged to none of them
 static int queue_page(stream_list &_sos,ogg_page *_og){
+  int    ret;
   size_t si;
+  ret=0;
   /*This can be done blindly; a stream won't accept a page that doesn't belong
      to it.*/
   // upstream stopped at the first stream whose pagein returned zero, but zero
@@ -737,9 +742,11 @@ static int queue_page(stream_list &_sos,ogg_page *_og){
   // queued stream sitting before another one swallowed the dispatch and the
   // streams after it lost every page
   for(si=0;si<_sos.size();si++){
-    (*_sos[si].vtbl->pagein)(_sos[si].ctx,_og);
+    int err;
+    err=(*_sos[si].vtbl->pagein)(_sos[si].ctx,_og);
+    if(err<0&&ret==0)ret=err;
   }
-  return 0;
+  return ret;
 }
 
 static void oc_process_bos0(std::FILE *_log,ogg_page *_og,
@@ -1182,10 +1189,20 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
     write_pages(sos,1,outfile);
     /*Don't leak the page that stopped BOS parsing; get it into the
        appropriate stream.*/
-    queue_page(sos,&og);
+    if(queue_page(sos,&og)<0){
+      oc_logf(_log,"Error: Could not re-encode a frame; the output would be "
+       "truncated.\n");
+      ogg_sync_clear(&oy);
+      ogg_sync_clear(&oz);
+      return Status::recode_failed;
+    }
     /*Main re-coding loop.*/
+    // drain before refilling. upstream refilled first and broke out of the
+    // loop the moment the read came back empty, which threw away every page
+    // still sitting in the sync buffer. that only bites when the whole rest of
+    // the file already fits in one read, so small files lost all their data
+    // pages and came out as headers alone.
     for(;;){
-      if(!buffer_data(infile,&oz))break;
       while(ogg_sync_pageout(&oz,&og)>0){
         /*Stop if we encounter a new chain segment.*/
         if(ogg_page_bos(&og)){
@@ -1195,11 +1212,20 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
           break;
         }
         else{
-          queue_page(sos,&og);
+          // upstream discarded this, so a frame the recoder rejected silently
+          // cut the stream short and still exited zero
+          if(queue_page(sos,&og)<0){
+            oc_logf(_log,"Error: Could not re-encode a frame; the output would "
+             "be truncated.\n");
+            ogg_sync_clear(&oy);
+            ogg_sync_clear(&oz);
+            return Status::recode_failed;
+          }
           write_pages(sos,0,outfile);
         }
       }
       if(have_bos1)break;
+      if(!buffer_data(infile,&oz))break;
     }
     /*Flush out any remaining pages.*/
     write_pages(sos,1,outfile);

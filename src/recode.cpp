@@ -1177,13 +1177,17 @@ int th_recode_packet_rewrite(th_rec_ctx *_rec,const ogg_packet *_op_in,
  ogg_packet *_op_out){
   int ret;
   if(_rec==NULL||_op_in==NULL||_op_out==NULL)return TH_EFAULT;
-  /*If we've used all our decoded token histograms, please stop calling us.*/
-  if(_rec->cur_tok_histi>=_rec->ntok_hists)return TH_EINVAL;
   /*A completely empty packet indicates a dropped frame and is treated exactly
      like an inter frame with no coded blocks.
     Only proceed if we have a non-empty packet.*/
   if(_op_in->bytes!=0){
     oc_frame_tok_hist *tok_hist;
+    /*If we've used all our decoded token histograms, please stop calling us.
+      The analysis pass records one per non-empty packet, so this has to be
+       checked here and not before the test above: an empty packet consumes
+       none, and rejecting those cut every dropped frame after the last coded
+       one out of the stream.*/
+    if(_rec->cur_tok_histi>=_rec->ntok_hists)return TH_EINVAL;
     /*Read enough of the packet to figure out what kind of frame we have.
       This also validates the packet to be sure we can decode it, which is why
        we don't just use th_packet_iskeyframe().*/

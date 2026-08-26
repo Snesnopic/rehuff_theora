@@ -1,4 +1,3 @@
 # inputs where a second pass does not reproduce the first, with the defect
 # responsible. this is the FileOptimizer bug "rehuff corrupt OGG files when run
 # several times". remove a line once its defect is fixed.
-static.ogv  every data page is dropped, so the second pass has nothing to read
