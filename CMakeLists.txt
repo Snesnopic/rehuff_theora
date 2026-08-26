@@ -73,4 +73,12 @@ if(NOT MSVC)
     target_link_libraries(rehuff_theora PRIVATE m)
 endif()
 
+# api contract test, plain executable, no test framework needed
+option(REHUFF_THEORA_BUILD_TESTS "Build the api test" ON)
+if(REHUFF_THEORA_BUILD_TESTS)
+    add_executable(rehuff_theora_api_test tests/api_test.cpp)
+    target_link_libraries(rehuff_theora_api_test PRIVATE rehuff_theora_core)
+    target_compile_options(rehuff_theora_api_test PRIVATE ${REHUFF_WARNINGS})
+endif()
+
 install(TARGETS rehuff_theora DESTINATION bin)

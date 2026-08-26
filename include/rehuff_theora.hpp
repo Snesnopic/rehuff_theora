@@ -24,13 +24,27 @@ namespace rehuff_theora{
 const char *version() noexcept;
 
 /**
- * @brief What to do with the Huffman tables that were computed for a file.
+ * @brief Outcome of @ref recompress.
+ *
+ * Everything other than @ref Status::ok leaves the output incomplete. The
+ * command line tool reports any of them as exit status 1, which is what
+ * upstream rehuff did.
  */
-enum class TableDump{
-  /** Discard them. */
-  none,
-  /** Print them to stderr as a C source table, the way upstream rehuff does. */
-  c_source_to_stderr
+enum class Status{
+  /** The whole input was rewritten. */
+  ok=0,
+  /** The input cannot be rewound, and it has to be read twice. */
+  input_not_seekable,
+  /** A Theora setup header did not parse. */
+  headers_unparseable,
+  /** The input ended while codec headers were still expected. */
+  headers_truncated,
+  /** A Theora stream sent headers after its data packets had started. */
+  headers_after_data,
+  /** The first page carrying complete packets had no granule position. */
+  granulepos_missing,
+  /** The recomputed initial granule position disagrees with the input. */
+  granulepos_mismatch
 };
 
 /**
@@ -44,14 +58,20 @@ struct Options{
    */
   std::FILE *stats_out=nullptr;
   /**
-   * @brief Whether the recomputed Huffman tables are dumped to stderr.
+   * @brief Optional stream receiving progress and diagnostic messages.
    *
-   * Defaults to @ref TableDump::none, because a library has no business
-   * writing 80 tables to a host application's stderr. The command line tool
-   * asks for @ref TableDump::c_source_to_stderr to stay compatible with
-   * upstream rehuff.
+   * Null, the default, silences them: a library has no business writing to a
+   * host application's stderr uninvited. The command line tool passes stderr,
+   * which reproduces upstream rehuff's output exactly.
    */
-  TableDump table_dump=TableDump::none;
+  std::FILE *log_out=nullptr;
+  /**
+   * @brief Whether the recomputed Huffman tables are written to @ref log_out
+   *        as a C source table, the way upstream rehuff does.
+   *
+   * Ignored when @ref log_out is null.
+   */
+  bool dump_tables=false;
 };
 
 /**
@@ -66,9 +86,9 @@ struct Options{
  * @param in     Seekable Ogg input.
  * @param out    Destination for the rewritten Ogg stream.
  * @param opts   Optional behaviour, see @ref Options.
- * @return 0 on success.
+ * @return @ref Status::ok on success, otherwise the reason it stopped.
  */
-int recompress(std::FILE *in,std::FILE *out,const Options &opts=Options{});
+Status recompress(std::FILE *in,std::FILE *out,const Options &opts=Options{});
 
 }
 

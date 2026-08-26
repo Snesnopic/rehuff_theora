@@ -41,6 +41,16 @@
 #include "rehuff_theora.hpp"
 #include "recode.h"
 #include <vorbis/codec.h>
+#include <cstdarg>
+
+// diagnostics go to the caller's sink, or nowhere
+static void oc_logf(std::FILE *_log,const char *_fmt,...){
+  if(_log==NULL)return;
+  va_list ap;
+  va_start(ap,_fmt);
+  vfprintf(_log,_fmt,ap);
+  va_end(ap);
+}
 
 
 
@@ -176,13 +186,14 @@ static void huff_code_buildi(th_huff_code _codes[TH_NDCT_TOKENS],
 }
 
 /*Prints C code for an array of Huffman codes.*/
-static void huff_codes_print(const char *_symbol,
+static void huff_codes_print(std::FILE *_log,const char *_symbol,
  th_huff_code _codes[TH_NHUFFMAN_TABLES][TH_NDCT_TOKENS]){
+  if(_log==NULL)return;
   int maxlen;
   int ti;
   int tj;
   maxlen=0;
-  fprintf(stderr,"th_huff_code %s[TH_NHUFFMAN_TABLES][TH_NDCT_TOKENS]={",
+  fprintf(_log,"th_huff_code %s[TH_NHUFFMAN_TABLES][TH_NDCT_TOKENS]={",
    _symbol);
   for(ti=0;ti<TH_NHUFFMAN_TABLES;ti++){
     for(tj=0;tj<TH_NDCT_TOKENS;tj++){
@@ -191,17 +202,17 @@ static void huff_codes_print(const char *_symbol,
   }
   maxlen=maxlen+3>>2;
   for(ti=0;ti<TH_NHUFFMAN_TABLES;ti++){
-    if(ti>0)fprintf(stderr,",");
-    fprintf(stderr,"\n  {");
+    if(ti>0)fprintf(_log,",");
+    fprintf(_log,"\n  {");
     for(tj=0;tj<TH_NDCT_TOKENS;tj++){
-      if(tj>0)fprintf(stderr,",");
-      if((tj&3)==0)fprintf(stderr,"\n    ");
-      fprintf(stderr,"{0x%0*X,%2i}",maxlen,
+      if(tj>0)fprintf(_log,",");
+      if((tj&3)==0)fprintf(_log,"\n    ");
+      fprintf(_log,"{0x%0*X,%2i}",maxlen,
        _codes[ti][tj].pattern,_codes[ti][tj].nbits);
     }
-    fprintf(stderr,"\n  }");
+    fprintf(_log,"\n  }");
   }
-  fprintf(stderr,"\n};\n");
+  fprintf(_log,"\n};\n");
 }
 
 
@@ -256,8 +267,8 @@ void oc_tok_vec_init(oc_tok_vec *_vec,const int *_freqs,int _nfreqs){
   At each step, a new cluster center is added that is the vector that is the
    farthest from any of the existing cluster centers.
   Return: The total number of wasted bits.*/
-ogg_int64_t tok_vecs_fpc(oc_tok_vec *_vecs,long _nvecs,int _nfreqs,
- int _cis[16]){
+ogg_int64_t tok_vecs_fpc(std::FILE *_log,oc_tok_vec *_vecs,long _nvecs,
+ int _nfreqs,int _cis[16]){
   ogg_int64_t ret;
   long        vi;
   int         best_ntoks;
@@ -306,7 +317,7 @@ ogg_int64_t tok_vecs_fpc(oc_tok_vec *_vecs,long _nvecs,int _nfreqs,
       }
     }
   }
-  fprintf(stderr,"After FPC: %lli wasted bits.\n",(long long)ret);
+  oc_logf(_log,"After FPC: %lli wasted bits.\n",(long long)ret);
   return ret;
 }
 
@@ -314,8 +325,8 @@ ogg_int64_t tok_vecs_fpc(oc_tok_vec *_vecs,long _nvecs,int _nfreqs,
   New cluster centers are computed from the current cluster members, and then
    the numbers are redistributed to belong to the new closest clusters.
   Return: The total number of wasted bits.*/
-ogg_int64_t tok_vecs_kmeans(oc_tok_vec *_vecs,long _nvecs,int _nfreqs,
- th_huff_code _codes[16][NTOKENS_MAX],int *_converged){
+ogg_int64_t tok_vecs_kmeans(std::FILE *_log,oc_tok_vec *_vecs,long _nvecs,
+ int _nfreqs,th_huff_code _codes[16][NTOKENS_MAX],int *_converged){
   ogg_int64_t  freqs[16][NTOKENS_MAX];
   ogg_int64_t  ret;
   int          converged;
@@ -350,7 +361,7 @@ ogg_int64_t tok_vecs_kmeans(oc_tok_vec *_vecs,long _nvecs,int _nfreqs,
     if(_vecs[vi].idx!=old_idx)converged=0;
     ret+=_vecs[vi].dist;
   }
-  fprintf(stderr,"After K-means: %lli wasted bits.\n",(long long int)ret);
+  oc_logf(_log,"After K-means: %lli wasted bits.\n",(long long int)ret);
   *_converged=converged;
   return ret;
 }
@@ -698,8 +709,9 @@ static void copy_packet_data(ogg_packet *_dst,const ogg_packet *_src){
   *_dst=*_src;
   _dst->packet=packet;
 }
-static void oc_process_bos0(ogg_page *_og,th_rehuff_ctx **_rehuffs,
- int *_nrehuffs,int *_crehuffs,stream_ctx **_sos,int *_nsos,int *_csos){
+static void oc_process_bos0(std::FILE *_log,ogg_page *_og,
+ th_rehuff_ctx **_rehuffs,int *_nrehuffs,int *_crehuffs,stream_ctx **_sos,
+ int *_nsos,int *_csos){
   th_rehuff_ctx    *rehuffs;
   int               nrehuffs;
   int               crehuffs;
@@ -714,7 +726,7 @@ static void oc_process_bos0(ogg_page *_og,th_rehuff_ctx **_rehuffs,
   ogg_stream_pagein(&test,_og);
   /*If we don't get a packet back, something is wrong.*/
   if(!ogg_stream_packetpeek(&test,&op)){
-    fprintf(stderr,
+    oc_logf(_log,
      "Warning: BOS page encountered without a complete packet.\n");
     ogg_stream_clear(&test);
     return;
@@ -747,9 +759,10 @@ static void oc_process_bos0(ogg_page *_og,th_rehuff_ctx **_rehuffs,
   *_crehuffs=crehuffs;
 }
 
-static void oc_process_bos1(ogg_page *_og,th_rehuff_ctx *_rehuffs,
- int _nrehuffs,ov_passthrough_ctx **_passthroughs,int *_npassthroughs,
- int *_cpassthroughs,stream_ctx **_sos,int *_nsos,int *_csos){
+static void oc_process_bos1(std::FILE *_log,ogg_page *_og,
+ th_rehuff_ctx *_rehuffs,int _nrehuffs,ov_passthrough_ctx **_passthroughs,
+ int *_npassthroughs,int *_cpassthroughs,stream_ctx **_sos,int *_nsos,
+ int *_csos){
   ov_passthrough_ctx *passthroughs;
   int                 npassthroughs;
   int                 cpassthroughs;
@@ -778,7 +791,7 @@ static void oc_process_bos1(ogg_page *_og,th_rehuff_ctx *_rehuffs,
       if(_rehuffs[ri].serialno==test.serialno)break;
     }
     if(ri>=_nrehuffs){
-      fprintf(stderr,"Error: Stream headers changed after first pass.\n");
+      oc_logf(_log,"Error: Stream headers changed after first pass.\n");
       ogg_stream_clear(&test);
       return;
     }
@@ -819,7 +832,7 @@ static void oc_process_bos1(ogg_page *_og,th_rehuff_ctx *_rehuffs,
       ov_passthrough_queuepage(passthrough,_og);
     }
     else{
-      fprintf(stderr,"Warning: Ignoring unknown stream with serialno 0x%08lX\n",
+      oc_logf(_log,"Warning: Ignoring unknown stream with serialno 0x%08lX\n",
        test.serialno);
     }
   }
@@ -837,7 +850,7 @@ const char *version() noexcept{
   return REHUFF_THEORA_VERSION;
 }
 
-int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
+Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
   th_rehuff_ctx      *rehuffs;
   int                 nrehuffs;
   int                 crehuffs;
@@ -860,9 +873,11 @@ int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
   int                 ret;
   int                 ri;
   std::FILE *statsout=_opts.stats_out;
+  std::FILE *_log=_opts.log_out;
+  Status status=Status::ok;
   if(fseek(infile,0,SEEK_END)==-1||fseek(infile,0,SEEK_SET)==-1){
-    fprintf(stderr,"Cannot seek on input file.\n");
-    exit(1);
+    oc_logf(_log,"Cannot seek on input file.\n");
+    return Status::input_not_seekable;
   }
   sos=NULL;
   csos=0;
@@ -886,7 +901,7 @@ int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
     for(done=0;!done;){
       /*We have a BOS page encountered during a previous chain segment.*/
       if(have_bos0){
-        oc_process_bos0(&og0,&rehuffs,&nrehuffs,&crehuffs,&sos,&nsos,&csos);
+        oc_process_bos0(_log,&og0,&rehuffs,&nrehuffs,&crehuffs,&sos,&nsos,&csos);
         have_bos0=0;
       }
       else{
@@ -899,7 +914,7 @@ int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
             done=1;
             break;
           }
-          oc_process_bos0(&og,&rehuffs,&nrehuffs,&crehuffs,&sos,&nsos,&csos);
+          oc_process_bos0(_log,&og,&rehuffs,&nrehuffs,&crehuffs,&sos,&nsos,&csos);
         }
       }
     }
@@ -917,9 +932,10 @@ int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
           rehuffs[ri].processing_headers=th_decode_headerin(&rehuffs[ri].ti,
            &rehuffs[ri].tc,&rehuffs[ri].ts,&op);
           if(rehuffs[ri].processing_headers<0){
-            fprintf(stderr,
+            oc_logf(_log,
              "Error parsing Theora stream headers; corrupt stream?\n");
-            exit(1);
+            status=Status::headers_unparseable;
+            goto cleanup;
           }
           else if(rehuffs[ri].processing_headers>0){
             /*Advance past the successfully processed header.*/
@@ -943,8 +959,9 @@ int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
       else{
         /*Someone needs more data.*/
         if(!buffer_data(infile,&oy)){
-          fprintf(stderr,"End of file while searching for codec headers.\n");
-          exit(1);
+          oc_logf(_log,"End of file while searching for codec headers.\n");
+          status=Status::headers_truncated;
+          goto cleanup;
         }
       }
     }
@@ -952,7 +969,7 @@ int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
       Initialize recoders.*/
     for(ri=0;ri<nrehuffs;ri++){
       rehuffs[ri].tr=th_recode_alloc(&rehuffs[ri].ti,rehuffs[ri].ts);
-      fprintf(stderr,"Ogg logical stream %lx is Theora %dx%d %.02f fps video\n"
+      oc_logf(_log,"Ogg logical stream %lx is Theora %dx%d %.02f fps video\n"
        "Encoded frame content is %dx%d with %dx%d offset\n",
        rehuffs[ri].to.serialno,
        rehuffs[ri].ti.frame_width,rehuffs[ri].ti.frame_height,
@@ -978,9 +995,10 @@ int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
             if(ogg_stream_packetout(&rehuffs[ri].to,ops+nop)<=0)break;
             copy_packet_data(ops+nop,ops+nop);
             if(th_packet_isheader(ops+nop)){
-              fprintf(stderr,"Error: Headers appeared after data packets "
+              oc_logf(_log,"Error: Headers appeared after data packets "
                "began in Theora stream 0x%08lX.\n",rehuffs[ri].serialno);
-              exit(1);
+              status=Status::headers_after_data;
+              goto cleanup;
             }
             if(ops[nop++].granulepos!=-1)break;
           }
@@ -994,19 +1012,21 @@ int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
             int         opi;
             /*We _should_ have seen a valid page gp; if not report an error.*/
             if(rehuffs[ri].initial_page_gp==-1){
-              fprintf(stderr,"Error: No granule position set on first page "
+              oc_logf(_log,"Error: No granule position set on first page "
                "with completed data packets in\nstream 0x%08lX.\n",
                rehuffs[ri].serialno);
-              exit(1);
+              status=Status::granulepos_missing;
+              goto cleanup;
             }
             /*It _should_ match the first valid packet gp; if not report an
                error.
               This is just a sanity check in case someone modifies this code.
               It should be impossible to trigger.*/
             if(ops[nop-1].granulepos!=rehuffs[ri].initial_page_gp){
-              fprintf(stderr,"Error: Initial page granule position mismatch "
+              oc_logf(_log,"Error: Initial page granule position mismatch "
                "in stream 0x%08lX.\n",rehuffs[ri].serialno);
-              exit(1);
+              status=Status::granulepos_mismatch;
+              goto cleanup;
             }
             kgs=rehuffs[ri].ti.keyframe_granule_shift;
             /*Get the keyframe pointer from this gp.*/
@@ -1086,16 +1106,16 @@ int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
         }
       }
       nvecs=tok_vecs_init(&dc_vecs,&ac_vecs,tok_hists,ntok_hists);
-      bits_wasted=tok_vecs_fpc(dc_vecs,nvecs,NDC_TOKENS,cluster_centers);
+      bits_wasted=tok_vecs_fpc(_log,dc_vecs,nvecs,NDC_TOKENS,cluster_centers);
       do{
-        bits_wasted=tok_vecs_kmeans(dc_vecs,nvecs,NDC_TOKENS,cluster_codes,
+        bits_wasted=tok_vecs_kmeans(_log,dc_vecs,nvecs,NDC_TOKENS,cluster_codes,
          &converged);
       }
       while(!converged);
       for(ci=0;ci<16;ci++)memcpy(codes[ci],cluster_codes[ci],sizeof(codes[ci]));
-      bits_wasted=tok_vecs_fpc(ac_vecs,nvecs,NAC_TOKENS,cluster_centers);
+      bits_wasted=tok_vecs_fpc(_log,ac_vecs,nvecs,NAC_TOKENS,cluster_centers);
       do{
-        bits_wasted=tok_vecs_kmeans(ac_vecs,nvecs,NAC_TOKENS,cluster_codes,
+        bits_wasted=tok_vecs_kmeans(_log,ac_vecs,nvecs,NAC_TOKENS,cluster_codes,
          &converged);
       }
       while(!converged);
@@ -1109,9 +1129,7 @@ int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
         memcpy(codes[ci+64],cluster_codes[ci]+TH_NDCT_TOKENS*3,
          sizeof(codes[ci+64]));
       }
-      if(_opts.table_dump==TableDump::c_source_to_stderr){
-        huff_codes_print("CODES",codes);
-      }
+      if(_opts.dump_tables)huff_codes_print(_log,"CODES",codes);
       th_recode_ctl(rehuffs[ri].tr,TH_ENCCTL_SET_HUFFMAN_CODES,
        codes,sizeof(codes));
       th_recode_ctl(rehuffs[ri].tr,TH_DECCTL_SET_GRANPOS,
@@ -1133,7 +1151,7 @@ int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
     for(done=0;!done;){
       /*We have a BOS page encountered during a previous chain segment.*/
       if(have_bos1){
-        oc_process_bos1(&og1,rehuffs,nrehuffs,&passthroughs,
+        oc_process_bos1(_log,&og1,rehuffs,nrehuffs,&passthroughs,
          &npassthroughs,&cpassthroughs,&sos,&nsos,&csos);
         have_bos1=0;
       }
@@ -1145,7 +1163,7 @@ int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
             done=1;
             break;
           }
-          oc_process_bos1(&og,rehuffs,nrehuffs,&passthroughs,
+          oc_process_bos1(_log,&og,rehuffs,nrehuffs,&passthroughs,
            &npassthroughs,&cpassthroughs,&sos,&nsos,&csos);
         }
       }
@@ -1190,12 +1208,14 @@ int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
     for(ri=0;ri<npassthroughs;ri++)ov_passthrough_clear(passthroughs+ri);
   }
   while(have_bos0||!(feof(infile)||ferror(infile)));
+cleanup:
+  // 5b turns these into raii and the gotos go away with them
   _ogg_free(passthroughs);
   _ogg_free(rehuffs);
   _ogg_free(sos);
   ogg_sync_clear(&oy);
   ogg_sync_clear(&oz);
-  return 0;
+  return status;
 }
 
 }

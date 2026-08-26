@@ -60,8 +60,10 @@ int main(int _argc,char **_argv){
   std::FILE *infile=nullptr;
   std::FILE *outfile=nullptr;
   rehuff_theora::Options opts;
-  // the cli keeps upstream's habit of dumping the tables it computed
-  opts.table_dump=rehuff_theora::TableDump::c_source_to_stderr;
+  // the cli keeps upstream's habit of reporting progress and dumping the
+  // tables it computed, both on stderr
+  opts.log_out=stderr;
+  opts.dump_tables=true;
 #if defined(_WIN32)
   /*We need to set stdin/stdout to binary mode on windows.*/
   /*Beware the evil #ifdef.
@@ -93,9 +95,10 @@ int main(int _argc,char **_argv){
   if(infile==nullptr&&outfile==nullptr)usage();
   if(infile==nullptr)infile=stdin;
   if(outfile==nullptr)outfile=stdout;
-  int ret=rehuff_theora::recompress(infile,outfile,opts);
+  rehuff_theora::Status st=rehuff_theora::recompress(infile,outfile,opts);
   std::fclose(outfile);
   std::fclose(infile);
   if(opts.stats_out!=nullptr)std::fclose(opts.stats_out);
-  return ret;
+  // upstream exited 1 for every one of these, keep that
+  return st==rehuff_theora::Status::ok?0:1;
 }

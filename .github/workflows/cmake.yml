@@ -94,15 +94,24 @@ jobs:
       - name: Build
         run: cmake --build build --config Release
 
-      - name: Locate binary
+      - name: Locate binaries
         id: bin
         shell: bash
         run: |
-          for p in build/bin/rehuff_theora build/bin/rehuff_theora.exe \
-                   build/bin/Release/rehuff_theora.exe; do
-            if [ -f "$p" ]; then echo "path=$p" >> "$GITHUB_OUTPUT"; exit 0; fi
-          done
-          echo "no binary produced" >&2; exit 1
+          find_one() {
+            for p in "build/bin/$1" "build/bin/$1.exe" \
+                     "build/bin/Release/$1" "build/bin/Release/$1.exe"; do
+              if [ -f "$p" ]; then echo "$p"; return 0; fi
+            done
+            echo "no $1 produced" >&2; return 1
+          }
+          echo "path=$(find_one rehuff_theora)" >> "$GITHUB_OUTPUT"
+          echo "test=$(find_one rehuff_theora_api_test)" >> "$GITHUB_OUTPUT"
+
+      - name: API test
+        shell: bash
+        run: |
+          "${{ steps.bin.outputs.test }}" tests/data "${{ runner.temp }}"
 
       - name: Golden master
         shell: bash
@@ -146,6 +155,7 @@ jobs:
           run: |
             cmake -B build -DCMAKE_BUILD_TYPE=Release
             cmake --build build --config Release
+            build/bin/rehuff_theora_api_test tests/data /tmp
             sh scripts/golden.sh verify build/bin/rehuff_theora
 
       - name: Upload Artifact
