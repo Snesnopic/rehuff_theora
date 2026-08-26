@@ -520,13 +520,12 @@ struct page_queue{
 };
 
 struct ov_passthrough_ctx{
-  vorbis_info       vi;
-  vorbis_dsp_state  vd;
+  long              rate;
   long              serialno;
   page_queue       *head;
   page_queue       *tail;
 
-  ov_passthrough_ctx(const vorbis_info *_vi,long _serialno);
+  ov_passthrough_ctx(long _rate,long _serialno);
   ~ov_passthrough_ctx();
   ov_passthrough_ctx(const ov_passthrough_ctx &)=delete;
   ov_passthrough_ctx &operator=(const ov_passthrough_ctx &)=delete;
@@ -535,17 +534,14 @@ struct ov_passthrough_ctx{
 static int ov_passthrough_queuepage(ov_passthrough_ctx *_ctx,ogg_page *_og);
 static page_queue *ov_passthrough_dequeuepage(ov_passthrough_ctx *_ctx);
 
-ov_passthrough_ctx::ov_passthrough_ctx(const vorbis_info *_vi,long _serialno){
-  memcpy(&vi,_vi,sizeof(vi));
-  vorbis_analysis_init(&vd,&vi);
+ov_passthrough_ctx::ov_passthrough_ctx(long _rate,long _serialno){
+  rate=_rate;
   serialno=_serialno;
   head=tail=NULL;
 }
 
 ov_passthrough_ctx::~ov_passthrough_ctx(){
   while(tail!=NULL)_ogg_free(ov_passthrough_dequeuepage(this));
-  vorbis_dsp_clear(&vd);
-  vorbis_info_clear(&vi);
 }
 
 static int ov_passthrough_queuepage(ov_passthrough_ctx *_ctx,ogg_page *_og){
@@ -578,9 +574,23 @@ static page_queue *ov_passthrough_dequeuepage(ov_passthrough_ctx *_ctx){
   return oq;
 }
 
+// upstream asked libvorbis for this through a vorbis_dsp_state that
+// vorbis_analysis_init had refused to initialise, see the comment in
+// oc_process_bos1. all it ever computed was the granule position over the
+// sample rate, so compute it here, with the same handling of a granule
+// position that overflowed into the sign bit.
 static double ov_passthrough_pagetime(ov_passthrough_ctx *_ctx,int _flush){
+  ogg_int64_t granulepos;
   if(_ctx->tail==NULL)return -2;
-  return vorbis_granule_time(&_ctx->vd,ogg_page_granulepos(&_ctx->tail->page));
+  granulepos=ogg_page_granulepos(&_ctx->tail->page);
+  if(granulepos==-1)return -1;
+  if(granulepos>=0)return (double)granulepos/_ctx->rate;
+  else{
+    ogg_int64_t granuleoff=0xffffffff;
+    granuleoff<<=31;
+    granuleoff|=0x7ffffffff;
+    return ((double)granulepos+2+granuleoff+granuleoff)/_ctx->rate;
+  }
 }
 
 static size_t ov_passthrough_writepage(ov_passthrough_ctx *_ctx,FILE *_out){
@@ -780,8 +790,13 @@ static void oc_process_bos1(std::FILE *_log,ogg_page *_og,
     vorbis_info_init(&vi);
     vorbisp=vorbis_synthesis_headerin(&vi,NULL,&op);
     if(vorbisp>=0){
+      // only the identification header has been read here, so the setup that
+      // vorbis_analysis_init needs does not exist yet. upstream called it
+      // anyway, on a shallow copy of this stack local, and then used the
+      // vorbis_dsp_state it had left untouched. the sample rate is the only
+      // thing the passthrough ever needed out of it.
       _passthroughs.push_back(
-       std::make_unique<ov_passthrough_ctx>(&vi,test.serialno));
+       std::make_unique<ov_passthrough_ctx>(vi.rate,test.serialno));
       ov_passthrough_ctx *passthrough=_passthroughs.back().get();
       stream_ctx_add(_sos,&OV_PASSTHROUGH_VTBL,passthrough);
       ov_passthrough_queuepage(passthrough,_og);
@@ -790,6 +805,7 @@ static void oc_process_bos1(std::FILE *_log,ogg_page *_og,
       oc_logf(_log,"Warning: Ignoring unknown stream with serialno 0x%08lX\n",
        test.serialno);
     }
+    vorbis_info_clear(&vi);
   }
   ogg_stream_clear(&test);
 }
