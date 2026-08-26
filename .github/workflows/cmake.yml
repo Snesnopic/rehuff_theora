@@ -130,6 +130,44 @@ jobs:
             build/bin/rehuff_theora.exe
             build/bin/Release/rehuff_theora.exe
 
+  analyze:
+    name: Static analysis
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cppcheck clang-tidy doxygen ninja-build
+
+      - name: cppcheck, doxygen and clang-tidy
+        run: scripts/analyze.sh
+
+  sanitizers:
+    name: Sanitizers ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gcc
+            cxx: g++
+          - name: clang
+            cxx: clang++
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Run every supported sanitizer
+        run: scripts/sanitize.sh "$(command -v ${{ matrix.cxx }})"
+
   build-freebsd:
     name: ${{ matrix.asset_name }}
     runs-on: ubuntu-latest

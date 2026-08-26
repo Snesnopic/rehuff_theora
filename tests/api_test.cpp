@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <exception>
 #include <vector>
 
 namespace{
@@ -39,10 +40,13 @@ rehuff_theora::Status run(const std::string &_in,const std::string &_out,
   }
   std::fflush(stderr);
   std::string errfile=_out+".err";
-  std::FILE *redirected=std::freopen(errfile.c_str(),"w+",stderr);
+  // freopen hands back stderr itself, so there is nothing here to close
+  if(std::freopen(errfile.c_str(),"w+",stderr)==nullptr){
+    *_stderr_bytes=-1;
+  }
   rehuff_theora::Status st=rehuff_theora::recompress(in,out,_opts);
   std::fflush(stderr);
-  *_stderr_bytes=redirected==nullptr?-1:std::ftell(redirected);
+  *_stderr_bytes=std::ftell(stderr);
   // the streams must still be usable, the library does not own them
   if(std::fseek(in,0,SEEK_SET)!=0||std::ferror(out)){
     std::printf("recompress left the caller's streams unusable\n");
@@ -63,15 +67,15 @@ int stream_count(const std::string &_path){
   long pos=0;
   int ch;
   while((ch=std::fgetc(f))!=EOF){
-    win[0]=win[1];win[1]=win[2];win[2]=win[3];win[3]=(unsigned char)ch;
+    win[0]=win[1];win[1]=win[2];win[2]=win[3];win[3]=static_cast<unsigned char>(ch);
     pos++;
     if(win[0]=='O'&&win[1]=='g'&&win[2]=='g'&&win[3]=='S'){
       unsigned char hdr[24];
       if(std::fread(hdr,1,sizeof(hdr),f)!=sizeof(hdr))break;
-      unsigned long serial=(unsigned long)hdr[10]|(unsigned long)hdr[11]<<8
-       |(unsigned long)hdr[12]<<16|(unsigned long)hdr[13]<<24;
+      unsigned long serial=static_cast<unsigned long>(hdr[10])|static_cast<unsigned long>(hdr[11])<<8
+       |static_cast<unsigned long>(hdr[12])<<16|static_cast<unsigned long>(hdr[13])<<24;
       bool known=false;
-      for(size_t i=0;i<seen.size();i++)if(seen[i]==serial)known=true;
+      for(unsigned long i : seen)if(i==serial)known=true;
       if(!known){seen.push_back(serial);c++;}
       std::fseek(f,pos+4,SEEK_SET);
     }
@@ -91,7 +95,7 @@ long file_size(const std::string &_path){
 
 }
 
-int main(int _argc,char **_argv){
+static int run_checks(int _argc,char **_argv){
   const char *dir=_argc>1?_argv[1]:"tests/data";
   const char *tmp=_argc>2?_argv[2]:".";
 
@@ -139,4 +143,15 @@ int main(int _argc,char **_argv){
 
   std::printf("%d failure(s)\n",failures);
   return failures==0?0:1;
+}
+
+int main(int _argc,char **_argv){
+  // std::string can throw, and main must not
+  try{
+    return run_checks(_argc,_argv);
+  }
+  catch(const std::exception &e){
+    std::printf("unexpected exception: %s\n",e.what());
+    return 1;
+  }
 }

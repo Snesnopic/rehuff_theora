@@ -1,0 +1,17 @@
+# minimal doxygen config, used by scripts/analyze.sh to check that the public
+# header stays fully documented. only the public api is in scope: the vendored
+# theora codec is frozen upstream code and carries upstream's comments.
+PROJECT_NAME           = rehuff_theora
+PROJECT_BRIEF          = "Lossless recompression of Ogg Theora streams"
+INPUT                  = include/rehuff_theora.hpp
+OUTPUT_DIRECTORY       = build/doc
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_NO_PARAMDOC       = YES
+WARN_AS_ERROR          = NO
+EXTRACT_ALL            = NO
+JAVADOC_AUTOBRIEF      = NO

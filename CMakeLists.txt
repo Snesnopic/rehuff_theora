@@ -4,6 +4,9 @@ project(rehuff_theora VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+# we use no c++20 modules, and the scanning cmake turns on for them makes gcc
+# pass -fmodules-ts, under which the macos sdk's <string.h> stops compiling
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 if(MSVC)

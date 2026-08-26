@@ -1,0 +1,46 @@
+# only our own sources are linted. every src/*.cpp other than rehuff_theora.cpp
+# is the vendored theora codec, frozen upstream code, see README.
+#
+# what is switched off, and why:
+#   modernize-use-trailing-return-type   not the house style
+#   modernize-avoid-c-arrays             the arrays are handed straight to the
+#                                        codec's c api, std::array would only
+#                                        add a .data() at every call
+#   modernize-deprecated-headers         rehuff_theora.cpp reaches the c library
+#                                        through the codec's own headers, so the
+#                                        <c...> forms would be half a migration
+#   bugprone-reserved-identifier         _REENTRANT and friends are the standard
+#                                        feature test macros, and the _param
+#                                        naming is upstream's
+#   readability-*-braces, math parens,   the file keeps xiph's layout on purpose,
+#   concise-preprocessor-directives      so the diff against upstream stays legible
+#   readability-identifier-length,       noise on a codebase built out of short
+#   magic-numbers, isolate-declaration   mathematical names
+#   performance-enum-size                Status is public api, its size is not
+#                                        worth pinning to a smaller type
+#   readability-function-cognitive-complexity
+#                                        recompress() is long; splitting it is a
+#                                        refactor, not a lint fix
+Checks: >
+  bugprone-*,
+  modernize-*,
+  performance-*,
+  readability-*,
+  -modernize-use-trailing-return-type,
+  -modernize-avoid-c-arrays,
+  -modernize-deprecated-headers,
+  -bugprone-reserved-identifier,
+  -bugprone-easily-swappable-parameters,
+  -performance-enum-size,
+  -readability-identifier-length,
+  -readability-magic-numbers,
+  -readability-braces-around-statements,
+  -readability-inconsistent-ifelse-braces,
+  -readability-isolate-declaration,
+  -readability-implicit-bool-conversion,
+  -readability-math-missing-parentheses,
+  -readability-use-concise-preprocessor-directives,
+  -readability-function-cognitive-complexity
+WarningsAsErrors: ''
+HeaderFilterRegex: 'include/rehuff_theora\.hpp'
+FormatStyle: none

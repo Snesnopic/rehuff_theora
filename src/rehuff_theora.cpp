@@ -41,14 +41,18 @@
 #include "rehuff_theora.hpp"
 #include "recode.h"
 #include <vorbis/codec.h>
+#include <algorithm>
 #include <cstdarg>
+#include <deque>
 #include <memory>
 #include <utility>
 #include <vector>
 
-// diagnostics go to the caller's sink, or nowhere
+// diagnostics go to the caller's sink, or nowhere. variadic because it forwards
+// straight to vfprintf
+// NOLINTNEXTLINE(modernize-avoid-variadic-functions)
 static void oc_logf(std::FILE *_log,const char *_fmt,...){
-  if(_log==NULL)return;
+  if(_log==nullptr)return;
   va_list ap;
   va_start(ap,_fmt);
   vfprintf(_log,_fmt,ap);
@@ -60,15 +64,15 @@ static void oc_logf(std::FILE *_log,const char *_fmt,...){
 
 #define OC_MIN(_a,_b) ((_a)<(_b)?(_a):(_b))
 #define OC_MAX(_a,_b) ((_a)>(_b)?(_a):(_b))
-/*The ANSI offsetof macro is broken on some platforms (e.g., older DECs).*/
-#define _ogg_offsetof(_type,_field)\
- ((size_t)((char *)&((_type *)0)->_field-(char *)0))
 
 
 
-typedef struct oc_huff_entry oc_huff_entry;
 
 
+
+// huffenc.cpp defines a completely different struct under this same name, which
+// is fine in c and undefined in c++. internal linkage keeps them apart.
+namespace{
 
 struct oc_huff_entry{
   oc_huff_entry *next;
@@ -77,6 +81,8 @@ struct oc_huff_entry{
   int            token;
   int            min_token;
 };
+
+}
 
 
 
@@ -87,7 +93,7 @@ struct oc_huff_entry{
   _nbits:   The number of bits in the prefix.*/
 static void huff_codes_create(oc_huff_entry *_entry,
  th_huff_code _codes[TH_NDCT_TOKENS],int _pattern,int _nbits){
-  if(_entry->children[0]==NULL&&_entry->children[1]==NULL){
+  if(_entry->children[0]==nullptr&&_entry->children[1]==nullptr){
     th_huff_code *code;
     code=_codes+_entry->token;
     code->pattern=_pattern;
@@ -109,7 +115,7 @@ static oc_huff_entry *huff_list_ins(oc_huff_entry *_root,
  oc_huff_entry *_entry){
   oc_huff_entry **pnext;
   oc_huff_entry  *search;
-  for(pnext=&_root,search=_root;search!=NULL&&search->freq<_entry->freq;
+  for(pnext=&_root,search=_root;search!=nullptr&&search->freq<_entry->freq;
    pnext=&search->next,search=search->next);
   _entry->next=search;
   *pnext=_entry;
@@ -127,12 +133,12 @@ static oc_huff_entry *huff_list_create(oc_huff_entry _entries[TH_NDCT_TOKENS],
  const ogg_int64_t _freqs[TH_NDCT_TOKENS]){
   oc_huff_entry *root;
   int            ti;
-  root=NULL;
+  root=nullptr;
   for(ti=0;ti<TH_NDCT_TOKENS;ti++){
     oc_huff_entry *entry;
     /*Create a new entry for this value.*/
     entry=_entries+ti;
-    entry->children[0]=entry->children[1]=NULL;
+    entry->children[0]=entry->children[1]=nullptr;
     entry->token=ti;
     entry->min_token=ti;
     entry->freq=_freqs[ti]<<5;
@@ -155,7 +161,7 @@ static void huff_code_build(th_huff_code _codes[TH_NDCT_TOKENS],
   root=huff_list_create(entries,_freqs);
   next=entries+TH_NDCT_TOKENS;
   /*Merge pairs of nodes until the tree is complete.*/
-  while(root->next!=NULL){
+  while(root->next!=nullptr){
     oc_huff_entry *entry;
     entry=next++;
     entry->children[0]=root;
@@ -191,7 +197,7 @@ static void huff_code_buildi(th_huff_code _codes[TH_NDCT_TOKENS],
 /*Prints C code for an array of Huffman codes.*/
 static void huff_codes_print(std::FILE *_log,const char *_symbol,
  th_huff_code _codes[TH_NHUFFMAN_TABLES][TH_NDCT_TOKENS]){
-  if(_log==NULL)return;
+  if(_log==nullptr)return;
   int maxlen;
   int ti;
   int tj;
@@ -200,7 +206,7 @@ static void huff_codes_print(std::FILE *_log,const char *_symbol,
    _symbol);
   for(ti=0;ti<TH_NHUFFMAN_TABLES;ti++){
     for(tj=0;tj<TH_NDCT_TOKENS;tj++){
-      if(_codes[ti][tj].nbits>maxlen)maxlen=_codes[ti][tj].nbits;
+      maxlen = std::max(_codes[ti][tj].nbits, maxlen);
     }
   }
   maxlen=maxlen+3>>2;
@@ -243,7 +249,7 @@ int count_bits(const int *_freqs,int _nfreqs,const th_huff_code *_codes){
   return c;
 }
 
-typedef struct oc_tok_vec oc_tok_vec;
+using oc_tok_vec = struct oc_tok_vec;
 
 struct oc_tok_vec{
   const int *freqs;
@@ -275,12 +281,13 @@ ogg_int64_t tok_vecs_fpc(std::FILE *_log,oc_tok_vec *_vecs,long _nvecs,
   ogg_int64_t ret;
   long        vi;
   int         best_ntoks;
-  int         best_vi;
+  long        best_vi;
   int         ntoks;
   int         ti;
   int         cii;
   /*Initialize the first cluster as the frame with the most tokens.*/
-  best_ntoks=best_vi=-1;
+  best_ntoks=-1;
+  best_vi=-1;
   for(vi=0;vi<_nvecs;vi++){
     ntoks=count_tokens(_vecs[vi].freqs,_nfreqs);
     if(ntoks>best_ntoks){
@@ -293,7 +300,8 @@ ogg_int64_t tok_vecs_fpc(std::FILE *_log,oc_tok_vec *_vecs,long _nvecs,
     int          max_dist;
     int          max_ntoks;
     th_huff_code codes[NTOKENS_MAX];
-    _cis[cii]=best_vi;
+    // the codec counts cluster indices in an int
+    _cis[cii]=static_cast<int>(best_vi);
     /*Build the optimal Huffman code for the new cluster center.*/
     for(ti=0;ti<_nfreqs;ti+=TH_NDCT_TOKENS){
       huff_code_buildi(codes+ti,_vecs[best_vi].freqs+ti);
@@ -313,14 +321,14 @@ ogg_int64_t tok_vecs_fpc(std::FILE *_log,oc_tok_vec *_vecs,long _nvecs,
       ntoks=count_tokens(_vecs[vi].freqs,_nfreqs);
       /*The distances are inverse weighted by the number of tokens, so that we
          are measuring the average number of bits wasted, not the total.*/
-      if(dist*(ogg_int64_t)max_ntoks>=max_dist*(ogg_int64_t)ntoks){
+      if(dist*static_cast<ogg_int64_t>(max_ntoks)>=max_dist*static_cast<ogg_int64_t>(ntoks)){
         max_dist=dist;
         max_ntoks=ntoks;
         best_vi=vi;
       }
     }
   }
-  oc_logf(_log,"After FPC: %lli wasted bits.\n",(long long)ret);
+  oc_logf(_log,"After FPC: %lli wasted bits.\n",static_cast<long long>(ret));
   return ret;
 }
 
@@ -364,7 +372,7 @@ ogg_int64_t tok_vecs_kmeans(std::FILE *_log,oc_tok_vec *_vecs,long _nvecs,
     if(_vecs[vi].idx!=old_idx)converged=0;
     ret+=_vecs[vi].dist;
   }
-  oc_logf(_log,"After K-means: %lli wasted bits.\n",(long long int)ret);
+  oc_logf(_log,"After K-means: %lli wasted bits.\n",static_cast<long long int>(ret));
   *_converged=converged;
   return ret;
 }
@@ -375,8 +383,8 @@ long tok_vecs_init(std::vector<oc_tok_vec> &_dc_vecs,
  long _ntok_hists){
   long vi;
   long fi;
-  _dc_vecs.resize((size_t)(_ntok_hists<<1));
-  _ac_vecs.resize((size_t)(_ntok_hists<<1));
+  _dc_vecs.resize(static_cast<size_t>(_ntok_hists<<1));
+  _ac_vecs.resize(static_cast<size_t>(_ntok_hists<<1));
   oc_tok_vec *dc_vecs=_dc_vecs.data();
   oc_tok_vec *ac_vecs=_ac_vecs.data();
   for(fi=vi=0;fi<_ntok_hists;fi++){
@@ -392,9 +400,8 @@ long tok_vecs_init(std::vector<oc_tok_vec> &_dc_vecs,
 
 
 
-typedef struct th_rehuff_ctx      th_rehuff_ctx;
-typedef struct page_queue         page_queue;
-typedef struct passthrough_ctx passthrough_ctx;
+using th_rehuff_ctx = struct th_rehuff_ctx;
+using passthrough_ctx = struct passthrough_ctx;
 
 struct th_rehuff_ctx{
   ogg_stream_state  to;
@@ -427,13 +434,16 @@ th_rehuff_ctx::th_rehuff_ctx(const ogg_stream_state *_to,const th_info *_ti,
   memcpy(&ti,_ti,sizeof(ti));
   /*Init supporting Theora structures needed in header parsing */
   th_comment_init(&tc);
-  ts=NULL;
+  ts=nullptr;
   // upstream left this uninitialised and relied on exit() to never run the
   // teardown on the paths that fail before it is assigned
-  tr=NULL;
+  tr=nullptr;
   page_ready=0;
+  memset(&og,0,sizeof(og));
   initial_gp=-1;
   initial_page_gp=-1;
+  // libogg hands serial numbers back as long and takes them as int
+  // NOLINTNEXTLINE(bugprone-narrowing-conversions)
   ogg_stream_init(&tp,serialno);
 }
 
@@ -449,8 +459,8 @@ th_rehuff_ctx::~th_rehuff_ctx(){
 // the page the recoder handed us points into its own buffers, which the next
 // call trashes, so keep our own copy and repoint the page at it
 static void th_rehuff_copy_page_data(th_rehuff_ctx *_ctx){
-  size_t header_len=(size_t)_ctx->og.header_len;
-  size_t body_len=(size_t)_ctx->og.body_len;
+  auto header_len=static_cast<size_t>(_ctx->og.header_len);
+  auto body_len=static_cast<size_t>(_ctx->og.body_len);
   if(_ctx->page_data.size()<header_len+body_len){
     _ctx->page_data.resize(header_len+body_len);
   }
@@ -513,11 +523,10 @@ static size_t th_rehuff_writepage(th_rehuff_ctx *_ctx,FILE *_out){
   return ret;
 }
 
-struct page_queue{
-  ogg_page       page;
-  page_queue    *next;
-  page_queue    *prev;
-  unsigned char  data[1];
+/*A page held for later, with the bytes it points into.*/
+struct queued_page{
+  ogg_page                   page;
+  std::vector<unsigned char> data;
 };
 
 struct passthrough_ctx{
@@ -526,56 +535,37 @@ struct passthrough_ctx{
      order instead.*/
   long              rate;
   long              serialno;
-  page_queue       *head;
-  page_queue       *tail;
+  /*Oldest first. A deque keeps the elements put, which matters because each
+     page points into the bytes stored next to it.*/
+  std::deque<queued_page> pages;
 
   passthrough_ctx(long _rate,long _serialno);
-  ~passthrough_ctx();
   passthrough_ctx(const passthrough_ctx &)=delete;
   passthrough_ctx &operator=(const passthrough_ctx &)=delete;
 };
 
 static int passthrough_queuepage(passthrough_ctx *_ctx,ogg_page *_og);
-static page_queue *passthrough_dequeuepage(passthrough_ctx *_ctx);
 
 passthrough_ctx::passthrough_ctx(long _rate,long _serialno){
   rate=_rate;
   serialno=_serialno;
-  head=tail=NULL;
-}
-
-passthrough_ctx::~passthrough_ctx(){
-  while(tail!=NULL)_ogg_free(passthrough_dequeuepage(this));
 }
 
 static int passthrough_queuepage(passthrough_ctx *_ctx,ogg_page *_og){
-  page_queue *oq;
   /*Only queue pages that belong to our stream.*/
   if(ogg_page_serialno(_og)!=_ctx->serialno)return 0;
   /*The page data gets trampled when the next page is read from the stream, so
      make a copy of it.*/
-  oq=(page_queue *)_ogg_malloc(
-   _ogg_offsetof(page_queue,data)+_og->header_len+_og->body_len);
-  memcpy(&oq->page,_og,sizeof(oq->page));
-  oq->page.header=oq->data;
-  memcpy(oq->page.header,_og->header,_og->header_len);
-  oq->page.body=oq->data+_og->header_len;
-  memcpy(oq->page.body,_og->body,_og->body_len);
-  oq->next=_ctx->head;
-  oq->prev=NULL;
-  if(_ctx->tail==NULL)_ctx->tail=oq;
-  else oq->next->prev=oq;
-  _ctx->head=oq;
+  _ctx->pages.emplace_back();
+  queued_page &oq=_ctx->pages.back();
+  oq.page=*_og;
+  oq.data.resize(static_cast<size_t>(_og->header_len)+static_cast<size_t>(_og->body_len));
+  memcpy(oq.data.data(),_og->header,static_cast<size_t>(_og->header_len));
+  memcpy(oq.data.data()+_og->header_len,_og->body,static_cast<size_t>(_og->body_len));
+  // repoint the page at our copy, now that the copy has a home
+  oq.page.header=oq.data.data();
+  oq.page.body=oq.data.data()+_og->header_len;
   return 1;
-}
-
-static page_queue *passthrough_dequeuepage(passthrough_ctx *_ctx){
-  page_queue *oq;
-  oq=_ctx->tail;
-  _ctx->tail=oq->prev;
-  if(_ctx->tail==NULL)_ctx->head=NULL;
-  else oq->prev->next=NULL;
-  return oq;
 }
 
 // upstream asked libvorbis for this through a vorbis_dsp_state that
@@ -585,36 +575,36 @@ static page_queue *passthrough_dequeuepage(passthrough_ctx *_ctx){
 // position that overflowed into the sign bit.
 static double passthrough_pagetime(passthrough_ctx *_ctx,int _flush){
   ogg_int64_t granulepos;
-  if(_ctx->tail==NULL)return -2;
+  if(_ctx->pages.empty())return -2;
   // an unknown codec gives us no way to turn a granule position into a time,
   // so its pages go out as they arrive, which keeps them where the input had
   // them
   if(_ctx->rate<=0)return -1;
-  granulepos=ogg_page_granulepos(&_ctx->tail->page);
+  granulepos=ogg_page_granulepos(&_ctx->pages.front().page);
   if(granulepos==-1)return -1;
-  if(granulepos>=0)return (double)granulepos/_ctx->rate;
-  else{
-    ogg_int64_t granuleoff=0xffffffff;
+  // NOLINTNEXTLINE(bugprone-narrowing-conversions) a time is a double
+  if(granulepos>=0)return static_cast<double>(granulepos)/_ctx->rate;
+      ogg_int64_t granuleoff=0xffffffff;
     granuleoff<<=31;
     granuleoff|=0x7ffffffff;
-    return ((double)granulepos+2+granuleoff+granuleoff)/_ctx->rate;
-  }
+    // NOLINTNEXTLINE(bugprone-narrowing-conversions) a time is a double
+    return (static_cast<double>(granulepos)+2+granuleoff+granuleoff)/_ctx->rate;
+ 
 }
 
 static size_t passthrough_writepage(passthrough_ctx *_ctx,FILE *_out){
-  page_queue *oq;
-  size_t      ret;
-  oq=passthrough_dequeuepage(_ctx);
-  ret=fwrite(oq->data,1,oq->page.header_len+oq->page.body_len,_out);
-  _ogg_free(oq);
+  size_t ret;
+  const queued_page &oq=_ctx->pages.front();
+  ret=fwrite(oq.data.data(),1,oq.data.size(),_out);
+  _ctx->pages.pop_front();
   return ret;
 }
 
-typedef int    (*stream_pagein_func)(void *_stream,ogg_page *_og);
-typedef double (*stream_pagetime_func)(void *_stream,int _flush);
-typedef size_t (*stream_writepage_func)(void *_stream,FILE *_out);
-typedef struct stream_ctx_vtbl stream_ctx_vtbl;
-typedef struct stream_ctx      stream_ctx;
+using stream_pagein_func = int    (*)(void *_stream,ogg_page *_og);
+using stream_pagetime_func = double (*)(void *_stream,int _flush);
+using stream_writepage_func = size_t (*)(void *_stream,FILE *_out);
+using stream_ctx_vtbl = struct stream_ctx_vtbl;
+using stream_ctx = struct stream_ctx;
 
 struct stream_ctx_vtbl{
   stream_pagein_func    pagein;
@@ -633,9 +623,9 @@ struct stream_ctx{
 
 // the contexts are held by pointer so that growing a list never moves them:
 // every stream_ctx keeps a raw pointer to one
-typedef std::vector<std::unique_ptr<th_rehuff_ctx>>      rehuff_list;
-typedef std::vector<std::unique_ptr<passthrough_ctx>> passthrough_list;
-typedef std::vector<stream_ctx>                          stream_list;
+using rehuff_list = std::vector<std::unique_ptr<th_rehuff_ctx>>;
+using passthrough_list = std::vector<std::unique_ptr<passthrough_ctx>>;
+using stream_list = std::vector<stream_ctx>;
 
 static void write_pages(stream_list &_sos,int _flush,FILE *_out){
   double min_time;
@@ -643,9 +633,9 @@ static void write_pages(stream_list &_sos,int _flush,FILE *_out){
   int    nready;
   int    ntimed;
   int    si;
-  const int _nsos=(int)_sos.size();
-  ntimed=0;
-  for(si=0;si<_nsos;si++)if(_sos[si].vtbl->timed)ntimed++;
+  const int _nsos=static_cast<int>(_sos.size());
+  ntimed=static_cast<int>(std::count_if(_sos.begin(),_sos.end(),
+   [](const stream_ctx &_so){return _so.vtbl->timed!=0;}));
   for(;;){
     min_time=DBL_MAX;
     min_si=-1;
@@ -680,39 +670,69 @@ static void write_pages(stream_list &_sos,int _flush,FILE *_out){
   }
 }
 
+// casting the real functions to the vtbl signature is undefined behaviour, and
+// -fsanitize=function reports it on every call, so each entry gets an adapter
+static int th_rehuff_pagein0_vt(void *_ctx,ogg_page *_og){
+  return th_rehuff_pagein0(static_cast<th_rehuff_ctx *>(_ctx),_og);
+}
+
+static int th_rehuff_pagein1_vt(void *_ctx,ogg_page *_og){
+  return th_rehuff_pagein1(static_cast<th_rehuff_ctx *>(_ctx),_og);
+}
+
+static double th_rehuff_pagetime_vt(void *_ctx,int _flush){
+  return th_rehuff_pagetime(static_cast<th_rehuff_ctx *>(_ctx),_flush);
+}
+
+static size_t th_rehuff_writepage_vt(void *_ctx,FILE *_out){
+  return th_rehuff_writepage(static_cast<th_rehuff_ctx *>(_ctx),_out);
+}
+
+static int passthrough_queuepage_vt(void *_ctx,ogg_page *_og){
+  return passthrough_queuepage(static_cast<passthrough_ctx *>(_ctx),_og);
+}
+
+static double passthrough_pagetime_vt(void *_ctx,int _flush){
+  return passthrough_pagetime(static_cast<passthrough_ctx *>(_ctx),_flush);
+}
+
+static size_t passthrough_writepage_vt(void *_ctx,FILE *_out){
+  return passthrough_writepage(static_cast<passthrough_ctx *>(_ctx),_out);
+}
+
 static const stream_ctx_vtbl TH_REHUFF0_VTBL={
-  (stream_pagein_func)th_rehuff_pagein0,
-  NULL,
-  NULL,
-  1
+  .pagein=th_rehuff_pagein0_vt,
+  .pagetime=nullptr,
+  .writepage=nullptr,
+  .timed=1
 };
 
 static const stream_ctx_vtbl TH_REHUFF1_VTBL={
-  (stream_pagein_func)th_rehuff_pagein1,
-  (stream_pagetime_func)th_rehuff_pagetime,
-  (stream_writepage_func)th_rehuff_writepage,
-  1
+  .pagein=th_rehuff_pagein1_vt,
+  .pagetime=th_rehuff_pagetime_vt,
+  .writepage=th_rehuff_writepage_vt,
+  .timed=1
 };
 
 static const stream_ctx_vtbl PASSTHROUGH_VTBL={
-  (stream_pagein_func)passthrough_queuepage,
-  (stream_pagetime_func)passthrough_pagetime,
-  (stream_writepage_func)passthrough_writepage,
-  1
+  .pagein=passthrough_queuepage_vt,
+  .pagetime=passthrough_pagetime_vt,
+  .writepage=passthrough_writepage_vt,
+  .timed=1
 };
 
 /*A stream we cannot time. Same queue, but its pages are written as soon as they
    arrive and it never holds up the streams we can time.*/
 static const stream_ctx_vtbl FORWARD_VTBL={
-  (stream_pagein_func)passthrough_queuepage,
-  (stream_pagetime_func)passthrough_pagetime,
-  (stream_writepage_func)passthrough_writepage,
-  0
+  .pagein=passthrough_queuepage_vt,
+  .pagetime=passthrough_pagetime_vt,
+  .writepage=passthrough_writepage_vt,
+  .timed=0
 };
 
 static void stream_ctx_add(stream_list &_sos,const stream_ctx_vtbl *_vtbl,
  void *_ctx){
-  _sos.push_back(stream_ctx{_vtbl,_ctx});
+  _sos.push_back(stream_ctx{.vtbl=_vtbl,.ctx=_ctx});
 }
 
 
@@ -724,7 +744,7 @@ size_t buffer_data(FILE *_fin,ogg_sync_state *_oy){
   size_t  bytes;
   buf=ogg_sync_buffer(_oy,4096);
   bytes=fread(buf,1,4096,_fin);
-  ogg_sync_wrote(_oy,(long)bytes);
+  ogg_sync_wrote(_oy,static_cast<long>(bytes));
   return bytes;
 }
 
@@ -766,13 +786,13 @@ static void oc_process_bos0(std::FILE *_log,ogg_page *_og,
   }
   /*Identify the codec: try Theora.*/
   th_info_init(&ti);
-  theorap=th_decode_headerin(&ti,NULL,NULL,&op);
+  theorap=th_decode_headerin(&ti,nullptr,nullptr,&op);
   if(theorap>=0){
     /*It is Theora.*/
     _rehuffs.push_back(std::make_unique<th_rehuff_ctx>(&test,&ti,theorap));
     th_rehuff_ctx *rehuff=_rehuffs.back().get();
     /*Advance past the successfully processed header.*/
-    ogg_stream_packetout(&rehuff->to,NULL);
+    ogg_stream_packetout(&rehuff->to,nullptr);
     stream_ctx_add(_sos,&TH_REHUFF0_VTBL,rehuff);
   }
   else{
@@ -799,10 +819,13 @@ static void oc_process_bos1(std::FILE *_log,ogg_page *_og,
   }
   /*Identify the codec: try Theora.*/
   th_info_init(&ti);
-  theorap=th_decode_headerin(&ti,NULL,NULL,&op);
+  theorap=th_decode_headerin(&ti,nullptr,nullptr,&op);
   if(theorap>=0){
     th_rehuff_ctx *rehuff;
+    // the index is used after the loop, which find_if would only give back
+    // through a distance()
     for(ri=0;ri<_rehuffs.size();ri++){
+      // cppcheck-suppress useStlAlgorithm
       if(_rehuffs[ri]->serialno==test.serialno)break;
     }
     if(ri>=_rehuffs.size()){
@@ -812,11 +835,13 @@ static void oc_process_bos1(std::FILE *_log,ogg_page *_og,
     }
     rehuff=_rehuffs[ri].get();
     if(!rehuff->page_ready){
-      ogg_packet op;
+      ogg_packet hop;
       ogg_stream_clear(&rehuff->to);
+      // see the th_rehuff_ctx constructor
+      // NOLINTNEXTLINE(bugprone-narrowing-conversions)
       ogg_stream_init(&rehuff->to,rehuff->serialno);
-      th_recode_flushheader(rehuff->tr,&rehuff->tc,&op);
-      ogg_stream_packetin(&rehuff->tp,&op);
+      th_recode_flushheader(rehuff->tr,&rehuff->tc,&hop);
+      ogg_stream_packetin(&rehuff->tp,&hop);
       ogg_stream_pageout(&rehuff->tp,&rehuff->og);
       th_rehuff_copy_page_data(rehuff);
       rehuff->page_ready=1;
@@ -828,7 +853,7 @@ static void oc_process_bos1(std::FILE *_log,ogg_page *_og,
   else{
     vorbis_info vi;
     vorbis_info_init(&vi);
-    vorbisp=vorbis_synthesis_headerin(&vi,NULL,&op);
+    vorbisp=vorbis_synthesis_headerin(&vi,nullptr,&op);
     if(vorbisp>=0){
       // only the identification header has been read here, so the setup that
       // vorbis_analysis_init needs does not exist yet. upstream called it
@@ -941,14 +966,15 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
             ogg_sync_clear(&oz);
             return Status::headers_unparseable;
           }
-          else if(rehuffs[ri]->processing_headers>0){
+          if(rehuffs[ri]->processing_headers>0){
             /*Advance past the successfully processed header.*/
-            ogg_stream_packetout(&rehuffs[ri]->to,NULL);
+            ogg_stream_packetout(&rehuffs[ri]->to,nullptr);
           }
         }
       }
       /*If all Theora streams have all their header packets, stop now so we
          don't fail if there aren't enough pages in a short stream.*/
+      // cppcheck-suppress useStlAlgorithm ; the index is used after the loop
       for(ri=0;ri<rehuffs.size();ri++)if(rehuffs[ri]->processing_headers)break;
       if(ri>=rehuffs.size())break;
       /*The header pages/packets will arrive before anything else we care about,
@@ -978,7 +1004,7 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
        "Encoded frame content is %dx%d with %dx%d offset\n",
        rehuffs[ri]->to.serialno,
        rehuffs[ri]->ti.frame_width,rehuffs[ri]->ti.frame_height,
-       (double)rehuffs[ri]->ti.fps_numerator/rehuffs[ri]->ti.fps_denominator,
+       static_cast<double>(rehuffs[ri]->ti.fps_numerator)/rehuffs[ri]->ti.fps_denominator,
        rehuffs[ri]->ti.pic_width,rehuffs[ri]->ti.pic_height,
        rehuffs[ri]->ti.pic_x,rehuffs[ri]->ti.pic_y);
     }
@@ -1066,13 +1092,13 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
              &rehuffs[ri]->initial_gp,sizeof(rehuffs[ri]->initial_gp));
             /*And submit all the packets we have ready.*/
             for(opi=0;opi<nop;opi++){
-              th_recode_packetin(rehuffs[ri]->tr,ops+opi,NULL);
+              th_recode_packetin(rehuffs[ri]->tr,ops+opi,nullptr);
             }
           }
         }
         /*Otherwise process packets one at a time like normal.*/
         while(ogg_stream_packetout(&rehuffs[ri]->to,&op)>0){
-          th_recode_packetin(rehuffs[ri]->tr,&op,NULL);
+          th_recode_packetin(rehuffs[ri]->tr,&op,nullptr);
         }
       }
       if(!buffer_data(infile,&oy))break;
@@ -1084,7 +1110,7 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
           have_bos0=1;
           break;
         }
-        else queue_page(sos,&og);
+        queue_page(sos,&og);
       }
       if(have_bos0)break;
     }
@@ -1106,14 +1132,19 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
       /*Get the token statistics for all the frames.*/
       th_recode_ctl(rehuffs[ri]->tr,TH_RECCTL_GET_TOK_NSTATS,
        &ntok_hists,sizeof(ntok_hists));
+      // the ctl writes a pointer into tok_hists, so its own size is the right
+      // one to hand over
+      // NOLINTBEGIN(bugprone-sizeof-expression,bugprone-multi-level-implicit-pointer-conversion)
       th_recode_ctl(rehuffs[ri]->tr,TH_RECCTL_GET_TOK_STATS,
        &tok_hists,sizeof(tok_hists));
+      // NOLINTEND(bugprone-sizeof-expression,bugprone-multi-level-implicit-pointer-conversion)
       /*If the user requested output statistics, write some.*/
-      if(statsout!=NULL)for(fi=0;fi<ntok_hists;fi++){
+      if(statsout!=nullptr)for(fi=0;fi<ntok_hists;fi++){
         for(pli=0;pli<2;pli++){
           for(hgi=0;hgi<5;hgi++){
             for(ci=0;ci<TH_NDCT_TOKENS;ci++){
               fprintf(statsout,"%i%c",tok_hists[fi].tok_hist[pli][hgi][ci],
+               // NOLINTNEXTLINE(readability-avoid-nested-conditional-operator)
                ci+1<TH_NDCT_TOKENS?' ':hgi+1<5?'\t':'\n');
             }
           }
@@ -1133,6 +1164,7 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
          &converged);
       }
       while(!converged);
+      // NOLINTBEGIN(bugprone-implicit-widening-of-multiplication-result)
       for(ci=0;ci<16;ci++){
         memcpy(codes[ci+16],cluster_codes[ci]+TH_NDCT_TOKENS*0,
          sizeof(codes[ci+16]));
@@ -1143,6 +1175,7 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
         memcpy(codes[ci+64],cluster_codes[ci]+TH_NDCT_TOKENS*3,
          sizeof(codes[ci+64]));
       }
+      // NOLINTEND(bugprone-implicit-widening-of-multiplication-result)
       if(_opts.dump_tables)huff_codes_print(_log,"CODES",codes);
       th_recode_ctl(rehuffs[ri]->tr,TH_ENCCTL_SET_HUFFMAN_CODES,
        codes,sizeof(codes));
@@ -1179,9 +1212,9 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
     }
     /*Queue up the remaining of the Theora headers.*/
     for(ri=0;ri<rehuffs.size();ri++){
-      ogg_packet op;
-      while(th_recode_flushheader(rehuffs[ri]->tr,&rehuffs[ri]->tc,&op)>0){
-        ogg_stream_packetin(&rehuffs[ri]->tp,&op);
+      ogg_packet hop;
+      while(th_recode_flushheader(rehuffs[ri]->tr,&rehuffs[ri]->tc,&hop)>0){
+        ogg_stream_packetin(&rehuffs[ri]->tp,&hop);
       }
     }
     /*Flush the new Theora headers.
@@ -1211,8 +1244,7 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
           have_bos1=1;
           break;
         }
-        else{
-          // upstream discarded this, so a frame the recoder rejected silently
+                  // upstream discarded this, so a frame the recoder rejected silently
           // cut the stream short and still exited zero
           if(queue_page(sos,&og)<0){
             oc_logf(_log,"Error: Could not re-encode a frame; the output would "
@@ -1222,7 +1254,7 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
             return Status::recode_failed;
           }
           write_pages(sos,0,outfile);
-        }
+       
       }
       if(have_bos1)break;
       if(!buffer_data(infile,&oz))break;

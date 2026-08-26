@@ -16,17 +16,21 @@
 
 #include <cstdio>
 
+/**
+ * @brief Lossless Theora recompression.
+ */
 namespace rehuff_theora{
 
 /**
  * @brief Project version, as set in CMakeLists.txt.
+ * @return A static, never null, version string such as "0.1.0".
  */
 const char *version() noexcept;
 
 /**
- * @brief Outcome of @ref recompress.
+ * @brief Outcome of @ref recompress().
  *
- * Everything other than @ref Status::ok leaves the output incomplete. The
+ * Everything other than @ref rehuff_theora::Status::ok leaves the output incomplete. The
  * command line tool reports any of them as exit status 1, which is what
  * upstream rehuff did.
  */
@@ -50,7 +54,7 @@ enum class Status{
 };
 
 /**
- * @brief Knobs for @ref recompress.
+ * @brief Knobs for @ref recompress().
  */
 struct Options{
   /**
@@ -68,10 +72,10 @@ struct Options{
    */
   std::FILE *log_out=nullptr;
   /**
-   * @brief Whether the recomputed Huffman tables are written to @ref log_out
+   * @brief Whether the recomputed Huffman tables are written to @ref rehuff_theora::Options::log_out
    *        as a C source table, the way upstream rehuff does.
    *
-   * Ignored when @ref log_out is null.
+   * Ignored when @ref rehuff_theora::Options::log_out is null.
    */
   bool dump_tables=false;
 };
@@ -87,8 +91,8 @@ struct Options{
  *
  * @param in     Seekable Ogg input.
  * @param out    Destination for the rewritten Ogg stream.
- * @param opts   Optional behaviour, see @ref Options.
- * @return @ref Status::ok on success, otherwise the reason it stopped.
+ * @param opts   Optional behaviour, see @ref rehuff_theora::Options.
+ * @return @ref rehuff_theora::Status::ok on success, otherwise the reason it stopped.
  */
 Status recompress(std::FILE *in,std::FILE *out,const Options &opts=Options{});
 

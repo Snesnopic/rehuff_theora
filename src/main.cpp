@@ -79,7 +79,7 @@ int main(int _argc,char **_argv){
       std::printf("%s %s\n",program_name,rehuff_theora::version());
       return 0;
     }
-    else if(!std::strcmp(arg,"-o")||!std::strcmp(arg,"--output")){
+    if(!std::strcmp(arg,"-o")||!std::strcmp(arg,"--output")){
       outfile=open_or_die(option_value(_argc,_argv,i,"output"),"wb",stdout,
        "output");
     }
@@ -87,10 +87,14 @@ int main(int _argc,char **_argv){
       opts.stats_out=open_or_die(option_value(_argc,_argv,i,"statistics output"),
        "ab",stdout,"statistics output");
     }
+    // an unknown flag and a third positional are different mistakes with the
+    // same answer
+    // NOLINTBEGIN(bugprone-branch-clone)
     else if(arg[0]=='-'&&arg[1]!='\0')usage();
     else if(infile==nullptr)infile=open_or_die(arg,"rb",stdin,"input");
     else if(outfile==nullptr)outfile=open_or_die(arg,"wb",stdout,"output");
     else usage();
+    // NOLINTEND(bugprone-branch-clone)
   }
   if(infile==nullptr&&outfile==nullptr)usage();
   if(infile==nullptr)infile=stdin;
