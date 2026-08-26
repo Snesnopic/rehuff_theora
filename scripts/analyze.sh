@@ -10,6 +10,11 @@
 #   variableScope           rehuff_theora.cpp keeps upstream's declaration
 #                           layout on purpose, so the diff against theora-exp
 #                           stays legible
+#   syntaxError             a parse bailout is cppcheck telling us it cannot
+#                           read the code, not a finding about the code. older
+#                           releases, ubuntu's included, give up on an
+#                           out-of-class constructor definition. it is still
+#                           printed, just not counted
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -27,8 +32,8 @@ if command -v cppcheck >/dev/null; then
     -I include -I third_party/ogg/include -I third_party/vorbis/include \
     "${ours[@]}" include/rehuff_theora.hpp 2>&1 \
     | grep -vE '^\S+: note:' > /tmp/rehuff_cppcheck.$$ || true
-  n=$(grep -cE ':[0-9]+:[0-9]+: (error|warning|style|performance|portability):' \
-      /tmp/rehuff_cppcheck.$$ || true)
+  n=$(grep -E ':[0-9]+:[0-9]+: (error|warning|style|performance|portability):' \
+      /tmp/rehuff_cppcheck.$$ | grep -vc '\[syntaxError\]' || true)
   cat /tmp/rehuff_cppcheck.$$
   rm -f /tmp/rehuff_cppcheck.$$
   echo "  $n finding(s)"

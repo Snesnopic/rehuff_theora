@@ -33,15 +33,27 @@ void usage(){
   std::exit(-1);
 }
 
-std::FILE *open_or_die(const char *_path,const char *_mode,std::FILE *_dash,
+/*A stream plus whether we are the ones who opened it. stdin and stdout belong
+   to whoever started us, and closing them is not ours to do.*/
+struct Stream{
+  std::FILE *f=nullptr;
+  bool       owned=false;
+};
+
+Stream open_or_die(const char *_path,const char *_mode,std::FILE *_dash,
  const char *_what){
-  if(!std::strcmp(_path,"-"))return _dash;
-  std::FILE *f=std::fopen(_path,_mode);
-  if(f==nullptr){
+  Stream s;
+  if(!std::strcmp(_path,"-")){
+    s.f=_dash;
+    return s;
+  }
+  s.f=std::fopen(_path,_mode);
+  if(s.f==nullptr){
     std::fprintf(stderr,"Unable to open %s file '%s'.\n",_what,_path);
     std::exit(1);
   }
-  return f;
+  s.owned=true;
+  return s;
 }
 
 // upstream used getopt_long, which msvc has no header for. the accepted
@@ -57,8 +69,9 @@ const char *option_value(int _argc,char **_argv,int &_i,const char *_what){
 }
 
 int main(int _argc,char **_argv){
-  std::FILE *infile=nullptr;
-  std::FILE *outfile=nullptr;
+  Stream infile;
+  Stream outfile;
+  Stream statsfile;
   rehuff_theora::Options opts;
   // the cli keeps upstream's habit of reporting progress and dumping the
   // tables it computed, both on stderr
@@ -73,36 +86,43 @@ int main(int _argc,char **_argv){
   _setmode(_fileno(stdout),_O_BINARY);
 #endif
   if(_argv[0]!=nullptr&&_argv[0][0]!='\0')program_name=_argv[0];
+  // answered before anything is opened, so asking for the version cannot
+  // truncate a file named on the same command line
   for(int i=1;i<_argc;i++){
-    const char *arg=_argv[i];
-    if(!std::strcmp(arg,"--version")){
+    if(!std::strcmp(_argv[i],"--version")){
       std::printf("%s %s\n",program_name,rehuff_theora::version());
       return 0;
     }
+  }
+  for(int i=1;i<_argc;i++){
+    const char *arg=_argv[i];
     if(!std::strcmp(arg,"-o")||!std::strcmp(arg,"--output")){
       outfile=open_or_die(option_value(_argc,_argv,i,"output"),"wb",stdout,
        "output");
     }
     else if(!std::strcmp(arg,"-s")||!std::strcmp(arg,"--output-stats")){
-      opts.stats_out=open_or_die(option_value(_argc,_argv,i,"statistics output"),
+      statsfile=open_or_die(option_value(_argc,_argv,i,"statistics output"),
        "ab",stdout,"statistics output");
     }
     // an unknown flag and a third positional are different mistakes with the
     // same answer
     // NOLINTBEGIN(bugprone-branch-clone)
     else if(arg[0]=='-'&&arg[1]!='\0')usage();
-    else if(infile==nullptr)infile=open_or_die(arg,"rb",stdin,"input");
-    else if(outfile==nullptr)outfile=open_or_die(arg,"wb",stdout,"output");
+    else if(infile.f==nullptr)infile=open_or_die(arg,"rb",stdin,"input");
+    else if(outfile.f==nullptr)outfile=open_or_die(arg,"wb",stdout,"output");
     else usage();
     // NOLINTEND(bugprone-branch-clone)
   }
-  if(infile==nullptr&&outfile==nullptr)usage();
-  if(infile==nullptr)infile=stdin;
-  if(outfile==nullptr)outfile=stdout;
-  rehuff_theora::Status st=rehuff_theora::recompress(infile,outfile,opts);
-  std::fclose(outfile);
-  std::fclose(infile);
-  if(opts.stats_out!=nullptr)std::fclose(opts.stats_out);
+  if(infile.f==nullptr&&outfile.f==nullptr)usage();
+  if(infile.f==nullptr)infile.f=stdin;
+  if(outfile.f==nullptr)outfile.f=stdout;
+  opts.stats_out=statsfile.f;
+  rehuff_theora::Status st=rehuff_theora::recompress(infile.f,outfile.f,opts);
+  if(outfile.owned)std::fclose(outfile.f);
+  else std::fflush(outfile.f);
+  if(infile.owned)std::fclose(infile.f);
+  if(statsfile.owned)std::fclose(statsfile.f);
+  else if(statsfile.f!=nullptr)std::fflush(statsfile.f);
   // upstream exited 1 for every one of these, keep that
   return st==rehuff_theora::Status::ok?0:1;
 }

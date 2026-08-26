@@ -93,7 +93,14 @@ struct oc_huff_entry{
   _nbits:   The number of bits in the prefix.*/
 static void huff_codes_create(oc_huff_entry *_entry,
  th_huff_code _codes[TH_NDCT_TOKENS],int _pattern,int _nbits){
-  if(_entry->children[0]==nullptr&&_entry->children[1]==nullptr){
+  oc_huff_entry *child0;
+  oc_huff_entry *child1;
+  child0=_entry->children[0];
+  child1=_entry->children[1];
+  /*An internal node always gets both children at once, so either both are set
+     or this is a leaf. Testing for either one missing, rather than both, keeps
+     a half built node out of the recursion instead of dereferencing null.*/
+  if(child0==nullptr||child1==nullptr){
     th_huff_code *code;
     code=_codes+_entry->token;
     code->pattern=_pattern;
@@ -101,8 +108,8 @@ static void huff_codes_create(oc_huff_entry *_entry,
   }
   else{
     _nbits++;
-    huff_codes_create(_entry->children[0],_codes,_pattern<<1,_nbits);
-    huff_codes_create(_entry->children[1],_codes,_pattern<<1|1,_nbits);
+    huff_codes_create(child0,_codes,_pattern<<1,_nbits);
+    huff_codes_create(child1,_codes,_pattern<<1|1,_nbits);
   }
 }
 

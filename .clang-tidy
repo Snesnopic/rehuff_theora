@@ -21,7 +21,11 @@
 #   readability-function-cognitive-complexity
 #                                        recompress() is long; splitting it is a
 #                                        refactor, not a lint fix
+# clang-analyzer-* has to be listed: a Checks line replaces clang-tidy's default
+# set rather than adding to it, and leaving it out meant the local runs were
+# quieter than ci, which runs a build where it ends up enabled anyway.
 Checks: >
+  clang-analyzer-*,
   bugprone-*,
   modernize-*,
   performance-*,

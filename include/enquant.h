@@ -12,7 +12,9 @@
 
 
 /*The default quantization parameters used by VP3.1.*/
-extern const th_quant_info TH_VP31_QUANT_INFO;
+/*TH_VP31_QUANT_INFO is declared by theora/theoraenc.h, with c language
+   linkage. Redeclaring it here would make a second, different symbol.*/
+#include "theora/theoraenc.h"
 /*Our default quantization parameters.*/
 extern const th_quant_info OC_DEF_QUANT_INFO[4];
 
