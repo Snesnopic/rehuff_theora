@@ -38,14 +38,10 @@
 #include <limits.h>
 #include <math.h>
 #include <string.h>
-/*Yes, yes, we're going to hell.*/
-#if defined(_WIN32)
-#include <io.h>
-#include <fcntl.h>
-#endif
-#include "getopt.h"
+#include "rehuff_theora.hpp"
 #include "recode.h"
 #include <vorbis/codec.h>
+
 
 
 
@@ -670,14 +666,6 @@ static void stream_ctx_add(stream_ctx **_sos,int *_nsos,int *_csos,
   *_csos=csos;
 }
 
-const char *optstring="o:s:";
-
-const struct option options[]={
-  {"output",required_argument,NULL,'o'},
-  {"output-stats",required_argument,NULL,'s'},
-  /*{"input-stats",required_argument,NULL,'S'},*/
-  {NULL,0,NULL,0}
-};
 
 
 
@@ -710,13 +698,6 @@ static void copy_packet_data(ogg_packet *_dst,const ogg_packet *_src){
   *_dst=*_src;
   _dst->packet=packet;
 }
-
-static void usage(void){
-  fprintf(stderr,"Usage: rehuff [-s <statsout.txt> ] "
-   "<infile.ogv> <outfile.ogv>\n");
-  exit(-1);
-}
-
 static void oc_process_bos0(ogg_page *_og,th_rehuff_ctx **_rehuffs,
  int *_nrehuffs,int *_crehuffs,stream_ctx **_sos,int *_nsos,int *_csos){
   th_rehuff_ctx    *rehuffs;
@@ -849,7 +830,14 @@ static void oc_process_bos1(ogg_page *_og,th_rehuff_ctx *_rehuffs,
 }
 
 
-int main(int _argc,char **_argv){
+
+namespace rehuff_theora{
+
+const char *version() noexcept{
+  return REHUFF_THEORA_VERSION;
+}
+
+int recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
   th_rehuff_ctx      *rehuffs;
   int                 nrehuffs;
   int                 crehuffs;
@@ -865,89 +853,13 @@ int main(int _argc,char **_argv){
   ogg_page            og0;
   ogg_page            og1;
   ogg_packet          op;
-  FILE               *infile;
-  FILE               *outfile;
-  /*FILE               *statsin;*/
-  FILE               *statsout;
   fpos_t              chain_start;
-  int                 long_option_index;
   int                 have_bos0;
   int                 have_bos1;
   int                 done;
-  int                 c;
   int                 ret;
   int                 ri;
-#if defined(_WIN32)
-  /*We need to set stdin/stdout to binary mode on windows.*/
-  /*Beware the evil #ifdef.
-    We avoid these where we can, but this one we cannot.
-    Don't add any more, you'll probably go to hell if you do.*/
-  _setmode(_fileno(stdin),_O_BINARY);
-  _setmode(_fileno(stdout),_O_BINARY);
-#endif
-  infile=NULL;
-  outfile=NULL;
-  /*statsin=NULL;*/
-  statsout=NULL;
-  /*Process option arguments.*/
-  for(;;){
-    c=getopt_long(_argc,_argv,optstring,options,&long_option_index);
-    if(c==EOF)break;
-    switch(c){
-      case 'o':{
-        if(strcmp(optarg,"-")){
-          outfile=fopen(optarg,"wb");
-          if(outfile==NULL){
-            fprintf(stderr,"Unable to open output file '%s'.\n",optarg);
-            exit(1);
-          }
-        }
-        else outfile=stdout;
-      }break;
-      case 's':{
-        if(strcmp(optarg,"-")){
-          statsout=fopen(optarg,"ab");
-          if(statsout==NULL){
-            fprintf(stderr,
-             "Unable to open statistics output file '%s'.\n",optarg);
-            exit(1);
-          }
-        }
-        else statsout=stdout;
-      }break;
-      /*case 'S':{
-        if(!strcmp(optarg,"-")){
-          statsin=fopen(optarg,"rb");
-          if(statsin==NULL){
-            fprintf(stderr,
-             "Unable to open statistics input file '%s'.\n",optarg);
-            exit(1);
-          }
-        }
-        else statsin=stdin;
-      }break;*/
-      default:usage();break;
-    }
-  }
-  if(optind<_argc){
-    infile=fopen(_argv[optind],"rb");
-    if(infile==NULL){
-      fprintf(stderr,"Unable to open input file '%s'.\n",_argv[optind]);
-      exit(1);
-    }
-    optind++;
-  }
-  if(outfile==NULL&&optind<_argc){
-    outfile=fopen(_argv[optind],"wb");
-    if(outfile==NULL){
-      fprintf(stderr,"Unable to open output file '%s'.\n",_argv[optind]);
-      exit(1);
-    }
-    optind++;
-  }
-  if(infile==NULL&&outfile==NULL||optind<_argc)usage();
-  if(infile==NULL)infile=stdin;
-  if(outfile==NULL)outfile=stdout;
+  std::FILE *statsout=_opts.stats_out;
   if(fseek(infile,0,SEEK_END)==-1||fseek(infile,0,SEEK_SET)==-1){
     fprintf(stderr,"Cannot seek on input file.\n");
     exit(1);
@@ -1197,7 +1109,9 @@ int main(int _argc,char **_argv){
         memcpy(codes[ci+64],cluster_codes[ci]+TH_NDCT_TOKENS*3,
          sizeof(codes[ci+64]));
       }
-      huff_codes_print("CODES",codes);
+      if(_opts.table_dump==TableDump::c_source_to_stderr){
+        huff_codes_print("CODES",codes);
+      }
       th_recode_ctl(rehuffs[ri].tr,TH_ENCCTL_SET_HUFFMAN_CODES,
        codes,sizeof(codes));
       th_recode_ctl(rehuffs[ri].tr,TH_DECCTL_SET_GRANPOS,
@@ -1281,8 +1195,7 @@ int main(int _argc,char **_argv){
   _ogg_free(sos);
   ogg_sync_clear(&oy);
   ogg_sync_clear(&oz);
-  fclose(outfile);
-  fclose(infile);
-  if(statsout!=NULL)fclose(statsout);
   return 0;
+}
+
 }

@@ -1,0 +1,101 @@
+/********************************************************************
+ *                                                                  *
+ * THIS FILE IS PART OF THE OggTheora SOFTWARE CODEC SOURCE CODE.   *
+ * USE, DISTRIBUTION AND REPRODUCTION OF THIS LIBRARY SOURCE IS     *
+ * GOVERNED BY A BSD-STYLE SOURCE LICENSE INCLUDED WITH THIS SOURCE *
+ * IN 'COPYING'. PLEASE READ THESE TERMS BEFORE DISTRIBUTING.       *
+ *                                                                  *
+ * THE Theora SOURCE CODE IS COPYRIGHT (C) 2002-2006                *
+ * by the Xiph.Org Foundation http://www.xiph.org/                  *
+ *                                                                  *
+ ********************************************************************
+
+  function: command line front end for rehuff_theora.
+
+ ********************************************************************/
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#if defined(_WIN32)
+# include <io.h>
+# include <fcntl.h>
+#endif
+#include "rehuff_theora.hpp"
+
+namespace{
+
+const char *program_name="rehuff_theora";
+
+void usage(){
+  std::fprintf(stderr,"Usage: %s [-s <statsout.txt> ] "
+   "<infile.ogv> <outfile.ogv>\n",program_name);
+  std::exit(-1);
+}
+
+std::FILE *open_or_die(const char *_path,const char *_mode,std::FILE *_dash,
+ const char *_what){
+  if(!std::strcmp(_path,"-"))return _dash;
+  std::FILE *f=std::fopen(_path,_mode);
+  if(f==nullptr){
+    std::fprintf(stderr,"Unable to open %s file '%s'.\n",_what,_path);
+    std::exit(1);
+  }
+  return f;
+}
+
+// upstream used getopt_long, which msvc has no header for. the accepted
+// arguments are unchanged.
+const char *option_value(int _argc,char **_argv,int &_i,const char *_what){
+  if(_i+1>=_argc){
+    std::fprintf(stderr,"Missing %s file after '%s'.\n",_what,_argv[_i]);
+    std::exit(1);
+  }
+  return _argv[++_i];
+}
+
+}
+
+int main(int _argc,char **_argv){
+  std::FILE *infile=nullptr;
+  std::FILE *outfile=nullptr;
+  rehuff_theora::Options opts;
+  // the cli keeps upstream's habit of dumping the tables it computed
+  opts.table_dump=rehuff_theora::TableDump::c_source_to_stderr;
+#if defined(_WIN32)
+  /*We need to set stdin/stdout to binary mode on windows.*/
+  /*Beware the evil #ifdef.
+    We avoid these where we can, but this one we cannot.
+    Don't add any more, you'll probably go to hell if you do.*/
+  _setmode(_fileno(stdin),_O_BINARY);
+  _setmode(_fileno(stdout),_O_BINARY);
+#endif
+  if(_argv[0]!=nullptr&&_argv[0][0]!='\0')program_name=_argv[0];
+  for(int i=1;i<_argc;i++){
+    const char *arg=_argv[i];
+    if(!std::strcmp(arg,"--version")){
+      std::printf("%s %s\n",program_name,rehuff_theora::version());
+      return 0;
+    }
+    else if(!std::strcmp(arg,"-o")||!std::strcmp(arg,"--output")){
+      outfile=open_or_die(option_value(_argc,_argv,i,"output"),"wb",stdout,
+       "output");
+    }
+    else if(!std::strcmp(arg,"-s")||!std::strcmp(arg,"--output-stats")){
+      opts.stats_out=open_or_die(option_value(_argc,_argv,i,"statistics output"),
+       "ab",stdout,"statistics output");
+    }
+    else if(arg[0]=='-'&&arg[1]!='\0')usage();
+    else if(infile==nullptr)infile=open_or_die(arg,"rb",stdin,"input");
+    else if(outfile==nullptr)outfile=open_or_die(arg,"wb",stdout,"output");
+    else usage();
+  }
+  if(infile==nullptr&&outfile==nullptr)usage();
+  if(infile==nullptr)infile=stdin;
+  if(outfile==nullptr)outfile=stdout;
+  int ret=rehuff_theora::recompress(infile,outfile,opts);
+  std::fclose(outfile);
+  std::fclose(infile);
+  if(opts.stats_out!=nullptr)std::fclose(opts.stats_out);
+  return ret;
+}

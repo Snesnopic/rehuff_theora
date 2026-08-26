@@ -49,22 +49,22 @@ add_library(rehuff_theora_core STATIC
     src/internal.cpp
     src/quant.cpp
     src/recode.cpp
+    src/rehuff_theora.cpp
     src/state.cpp
 )
 target_include_directories(rehuff_theora_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
-target_link_libraries(rehuff_theora_core PUBLIC Ogg::ogg)
+target_link_libraries(rehuff_theora_core PUBLIC Ogg::ogg Vorbis::vorbis)
 target_compile_options(rehuff_theora_core PRIVATE ${REHUFF_CODEC_WARNINGS})
+target_compile_definitions(rehuff_theora_core PRIVATE
+    REHUFF_THEORA_VERSION="${PROJECT_VERSION}"
+)
 
 # cli
-add_executable(rehuff_theora src/rehuff.cpp)
-target_link_libraries(rehuff_theora PRIVATE
-    rehuff_theora_core
-    Vorbis::vorbis
-    Vorbis::vorbisenc
-)
-target_compile_options(rehuff_theora PRIVATE ${REHUFF_CODEC_WARNINGS})
+add_executable(rehuff_theora src/main.cpp)
+target_link_libraries(rehuff_theora PRIVATE rehuff_theora_core)
+target_compile_options(rehuff_theora PRIVATE ${REHUFF_WARNINGS})
 target_compile_definitions(rehuff_theora PRIVATE
     REHUFF_THEORA_VERSION="${PROJECT_VERSION}"
 )
