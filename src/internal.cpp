@@ -130,12 +130,12 @@ static int oc_token_skip_zrl(int _token,int _extra_bits){
 }
 
 /*Handles a normal coefficient value token.*/
-static int oc_token_skip_val(void){
+static int oc_token_skip_val(int _token,int _extra_bits){
   return 1;
 }
 
 /*Handles a category 1A zero run/coefficient value combo token.*/
-static int oc_token_skip_run_cat1a(int _token){
+static int oc_token_skip_run_cat1a(int _token,int _extra_bits){
   return _token-OC_DCT_RUN_CAT1A+2;
 }
 
@@ -165,25 +165,25 @@ static const oc_token_skip_func OC_TOKEN_SKIP_TABLE[TH_NDCT_TOKENS]={
   oc_token_skip_eob6,
   oc_token_skip_zrl,
   oc_token_skip_zrl,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_val,
-  (oc_token_skip_func)oc_token_skip_run_cat1a,
-  (oc_token_skip_func)oc_token_skip_run_cat1a,
-  (oc_token_skip_func)oc_token_skip_run_cat1a,
-  (oc_token_skip_func)oc_token_skip_run_cat1a,
-  (oc_token_skip_func)oc_token_skip_run_cat1a,
+  oc_token_skip_val,
+  oc_token_skip_val,
+  oc_token_skip_val,
+  oc_token_skip_val,
+  oc_token_skip_val,
+  oc_token_skip_val,
+  oc_token_skip_val,
+  oc_token_skip_val,
+  oc_token_skip_val,
+  oc_token_skip_val,
+  oc_token_skip_val,
+  oc_token_skip_val,
+  oc_token_skip_val,
+  oc_token_skip_val,
+  oc_token_skip_run_cat1a,
+  oc_token_skip_run_cat1a,
+  oc_token_skip_run_cat1a,
+  oc_token_skip_run_cat1a,
+  oc_token_skip_run_cat1a,
   oc_token_skip_run,
   oc_token_skip_run,
   oc_token_skip_run,

@@ -4,10 +4,6 @@
 #include "decint.h"
 
 
-/*The ANSI offsetof macro is broken on some platforms (e.g., older DECs).*/
-#define _ogg_offsetof(_type,_field)\
- ((size_t)((char *)&((_type *)0)->_field-(char *)0))
-
 /*The log_2 of the size of a lookup table is allowed to grow to relative to
    the number of unique nodes it contains.
   E.g., if OC_HUFF_SLUSH is 2, then at most 75% of the space in the tree is
@@ -35,8 +31,13 @@
 static oc_huff_node *oc_huff_node_alloc(int _nbits){
   oc_huff_node *ret;
   size_t        size;
-  size=_ogg_offsetof(oc_huff_node,nodes);
-  if(_nbits>0)size+=sizeof(oc_huff_node *)*(1<<_nbits);
+  /*The declaration already carries one child pointer, so only the ones past
+     the first have to be added on.
+    Sizing a leaf below sizeof(oc_huff_node), which this used to do, makes
+     every write through the returned pointer land outside the object as far
+     as the type is concerned.*/
+  size=sizeof(oc_huff_node);
+  if(_nbits>0)size+=sizeof(oc_huff_node *)*((size_t{1}<<_nbits)-1);
   ret=(oc_huff_node *)_ogg_calloc(1,size);
   ret->nbits=(unsigned char)_nbits;
   return ret;

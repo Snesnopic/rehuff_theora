@@ -5,8 +5,8 @@
 #   scripts/sanitize.sh              every compiler found
 #   scripts/sanitize.sh <c++ path>   just that one
 #
-# findings in the vendored theora codec are counted separately: that code is
-# frozen, see README, and its remaining reports are listed in CLAUDE.md.
+# findings are counted separately for our own sources and for the vendored
+# theora codec, but both have to be zero: any finding fails the run.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -75,7 +75,10 @@ for entry in "${compilers[@]}"; do
     mine=$(grep -cE "$ours" "$dir/findings.txt")
     total=$(grep -cE 'runtime error|ERROR: |WARNING: Thread' "$dir/findings.txt")
     printf '%-30s ours %d, vendored codec %d\n' "$tag" "$mine" "$((total-mine))"
-    [ "$mine" -eq 0 ] || status=1
+    if [ "$total" -ne 0 ]; then
+      sed 's/^/    /' "$dir/findings.txt"
+      status=1
+    fi
   done
 done
 exit $status
