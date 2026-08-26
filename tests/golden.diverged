@@ -1,0 +1,5 @@
+# inputs where we deliberately no longer match the reference exe, with the new
+# expected hash and the defect that made the reference wrong. golden.sha256
+# keeps the reference hash, so the provenance of the gate stays intact and
+# every divergence is an explicit, reviewed decision rather than a re-record.
+real1.ogv  9491febfdeacfbb14b3fa4b9be46717275c5e2d08f3e0c61c4811c8f6355e745  pic_y was written flipped twice, shifting the picture 2 rows

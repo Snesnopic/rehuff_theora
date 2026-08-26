@@ -1,3 +1,4 @@
-# inputs a native build is known to fail on, with the upstream defect responsible.
-# the hash in golden.sha256 stays: it is the target the fix has to reproduce.
-# remove a line here once its defect is fixed, and the gate starts enforcing it.
+# inputs a native build is known to fail the byte comparison on, with the
+# upstream defect responsible. the hash in golden.sha256 stays: it is the target
+# the fix has to reproduce. remove a line once its defect is fixed, and the gate
+# starts enforcing it.
