@@ -1,0 +1,4 @@
+# inputs a native build is known to fail on, with the upstream defect responsible.
+# the hash in golden.sha256 stays: it is the target the fix has to reproduce.
+# remove a line here once its defect is fixed, and the gate starts enforcing it.
+real1.ogv  segfault in vorbis_granule_time, uninitialised vorbis_dsp_state
