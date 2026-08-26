@@ -40,7 +40,7 @@ int oc_quant_params_unpack(oggpack_buffer *_opb,th_quant_info *_qinfo){
   }
   theora_read(_opb,9,&val);
   nbase_mats=(int)val+1;
-  base_mats=_ogg_malloc(nbase_mats*sizeof(base_mats[0]));
+  base_mats=(th_quant_base *)_ogg_malloc(nbase_mats*sizeof(base_mats[0]));
   for(bmi=0;bmi<nbase_mats;bmi++){
     for(ci=0;ci<64;ci++){
       theora_read(_opb,8,&val);

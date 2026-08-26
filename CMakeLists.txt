@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.16...4.10)
-project(rehuff_theora VERSION 0.1.0 LANGUAGES C)
+project(rehuff_theora VERSION 0.1.0 LANGUAGES CXX)
 
-set(CMAKE_C_STANDARD 99)
-set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
@@ -36,20 +36,20 @@ endif()
 # core: the theora decode/recode machinery rehuff links directly against,
 # because these symbols are not exported by the upstream libraries
 add_library(rehuff_theora_core STATIC
-    src/decinfo.c
-    src/decode.c
-    src/dequant.c
-    src/encinfo.c
-    src/enquant.c
-    src/fragment.c
-    src/huffdec.c
-    src/huffenc.c
-    src/idct.c
-    src/info.c
-    src/internal.c
-    src/quant.c
-    src/recode.c
-    src/state.c
+    src/decinfo.cpp
+    src/decode.cpp
+    src/dequant.cpp
+    src/encinfo.cpp
+    src/enquant.cpp
+    src/fragment.cpp
+    src/huffdec.cpp
+    src/huffenc.cpp
+    src/idct.cpp
+    src/info.cpp
+    src/internal.cpp
+    src/quant.cpp
+    src/recode.cpp
+    src/state.cpp
 )
 target_include_directories(rehuff_theora_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -58,7 +58,7 @@ target_link_libraries(rehuff_theora_core PUBLIC Ogg::ogg)
 target_compile_options(rehuff_theora_core PRIVATE ${REHUFF_CODEC_WARNINGS})
 
 # cli
-add_executable(rehuff_theora src/rehuff.c)
+add_executable(rehuff_theora src/rehuff.cpp)
 target_link_libraries(rehuff_theora PRIVATE
     rehuff_theora_core
     Vorbis::vorbis

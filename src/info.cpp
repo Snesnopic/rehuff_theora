@@ -39,13 +39,13 @@ void th_comment_init(th_comment *_tc){
 
 void th_comment_add(th_comment *_tc,char *_comment){
   int comment_len;
-  _tc->user_comments=_ogg_realloc(_tc->user_comments,
+  _tc->user_comments=(char **)_ogg_realloc(_tc->user_comments,
    (_tc->comments+2)*sizeof(*_tc->user_comments));
-  _tc->comment_lengths=_ogg_realloc(_tc->comment_lengths,
+  _tc->comment_lengths=(int *)_ogg_realloc(_tc->comment_lengths,
    (_tc->comments+2)*sizeof(*_tc->comment_lengths));
   comment_len=strlen(_comment);
   _tc->comment_lengths[_tc->comments]=comment_len;
-  _tc->user_comments[_tc->comments]=_ogg_malloc(comment_len+1);
+  _tc->user_comments[_tc->comments]=(char *)_ogg_malloc(comment_len+1);
   memcpy(_tc->user_comments[_tc->comments],_comment,comment_len+1);
   _tc->comments++;
   _tc->user_comments[_tc->comments]=NULL;
@@ -58,7 +58,7 @@ void th_comment_add_tag(th_comment *_tc,char *_tag,char *_val){
   tag_len=strlen(_tag);
   val_len=strlen(_val);
   /*+2 for '=' and '\0'.*/
-  comment=_ogg_malloc(tag_len+val_len+2);
+  comment=(char *)_ogg_malloc(tag_len+val_len+2);
   memcpy(comment,_tag,tag_len);
   comment[tag_len]='=';
   memcpy(comment+tag_len+1,_val,val_len+1);

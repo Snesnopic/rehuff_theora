@@ -90,7 +90,7 @@ static int oc_comment_unpack(oggpack_buffer *_opb,th_comment *_tc){
   /*Read the vendor string.*/
   len=oc_unpack_length(_opb);
   if(len<0)return TH_EBADHEADER;
-  _tc->vendor=_ogg_malloc((size_t)len+1);
+  _tc->vendor=(char *)_ogg_malloc((size_t)len+1);
   oc_unpack_octets(_opb,_tc->vendor,len);
   _tc->vendor[len]='\0';
   /*Read the user comments.*/
@@ -105,7 +105,7 @@ static int oc_comment_unpack(oggpack_buffer *_opb,th_comment *_tc){
       len=oc_unpack_length(_opb);
       if(len<0)return TH_EBADHEADER;
       _tc->comment_lengths[i]=len;
-      _tc->user_comments[i]=_ogg_malloc((size_t)len+1);
+      _tc->user_comments[i]=(char *)_ogg_malloc((size_t)len+1);
       oc_unpack_octets(_opb,_tc->user_comments[i],len);
       _tc->user_comments[i][len]='\0';
     }

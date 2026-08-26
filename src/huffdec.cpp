@@ -37,7 +37,7 @@ static oc_huff_node *oc_huff_node_alloc(int _nbits){
   size_t        size;
   size=_ogg_offsetof(oc_huff_node,nodes);
   if(_nbits>0)size+=sizeof(oc_huff_node *)*(1<<_nbits);
-  ret=_ogg_calloc(1,size);
+  ret=(oc_huff_node *)_ogg_calloc(1,size);
   ret->nbits=(unsigned char)_nbits;
   return ret;
 }

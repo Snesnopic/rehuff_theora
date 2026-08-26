@@ -705,7 +705,7 @@ static int queue_page(stream_ctx *_sos,int _nsos,ogg_page *_og){
 /*Copy the contents of a packet.*/
 static void copy_packet_data(ogg_packet *_dst,const ogg_packet *_src){
   unsigned char *packet;
-  packet=_ogg_malloc(_src->bytes*sizeof(*packet));
+  packet=(unsigned char *)_ogg_malloc(_src->bytes*sizeof(*packet));
   memcpy(packet,_src->packet,_src->bytes*sizeof(*packet));
   *_dst=*_src;
   _dst->packet=packet;

@@ -406,16 +406,16 @@ static void oc_state_frarray_init(oc_theora_state *_state){
   _state->fplanes[2].sboffset=ysbs+csbs;
   _state->fplanes[1].nsbs=_state->fplanes[2].nsbs=csbs;
   _state->nfrags=nfrags;
-  _state->frags=_ogg_calloc(nfrags,sizeof(oc_fragment));
+  _state->frags=(oc_fragment *)_ogg_calloc(nfrags,sizeof(oc_fragment));
   _state->nsbs=nsbs;
-  _state->sbs=_ogg_calloc(nsbs,sizeof(oc_sb));
+  _state->sbs=(oc_sb *)_ogg_calloc(nsbs,sizeof(oc_sb));
   _state->nhmbs=yhsbs<<1;
   _state->nvmbs=yvsbs<<1;
   _state->nmbs=nmbs;
-  _state->mbs=_ogg_calloc(nmbs,sizeof(oc_mb));
-  _state->coded_fragis=_ogg_malloc(nfrags*sizeof(_state->coded_fragis[0]));
+  _state->mbs=(oc_mb *)_ogg_calloc(nmbs,sizeof(oc_mb));
+  _state->coded_fragis=(int *)_ogg_malloc(nfrags*sizeof(_state->coded_fragis[0]));
   _state->uncoded_fragis=_state->coded_fragis+nfrags;
-  _state->coded_mbis=_ogg_malloc(nmbs*sizeof(_state->coded_mbis[0]));
+  _state->coded_mbis=(int *)_ogg_malloc(nmbs*sizeof(_state->coded_mbis[0]));
   /*Create the mapping from super blocks to fragments.*/
   for(pli=0;pli<3;pli++){
     oc_fragment_plane *fplane;
@@ -467,7 +467,7 @@ static void oc_state_ref_bufs_init(oc_theora_state *_state){
   yoffset=OC_UMV_PADDING+OC_UMV_PADDING*yhstride;
   coffset=(OC_UMV_PADDING>>!(info->pixel_fmt&1))+
    (OC_UMV_PADDING>>!(info->pixel_fmt&2))*chstride;
-  _state->ref_frame_data=ref_frame_data=_ogg_malloc(3*(yplane_sz+2*cplane_sz));
+  _state->ref_frame_data=ref_frame_data=(unsigned char *)_ogg_malloc(3*(yplane_sz+2*cplane_sz));
   /*Set up the width, height and stride for the image buffers.*/
   _state->ref_frame_bufs[0][0].width=info->frame_width;
   _state->ref_frame_bufs[0][0].height=info->frame_height;
