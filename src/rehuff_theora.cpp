@@ -40,7 +40,6 @@
 #include <string.h>
 #include "rehuff_theora.hpp"
 #include "recode.h"
-#include <vorbis/codec.h>
 #include <algorithm>
 #include <cstdarg>
 #include <deque>
@@ -576,10 +575,9 @@ static int passthrough_queuepage(passthrough_ctx *_ctx,ogg_page *_og){
 }
 
 // upstream asked libvorbis for this through a vorbis_dsp_state that
-// vorbis_analysis_init had refused to initialise, see the comment in
-// oc_process_bos1. all it ever computed was the granule position over the
-// sample rate, so compute it here, with the same handling of a granule
-// position that overflowed into the sign bit.
+// vorbis_analysis_init had refused to initialise. all it ever computed was the
+// granule position over the sample rate, so compute it here, with the same
+// handling of a granule position that overflowed into the sign bit.
 static double passthrough_pagetime(passthrough_ctx *_ctx,int _flush){
   ogg_int64_t granulepos;
   if(_ctx->pages.empty())return -2;
@@ -809,13 +807,53 @@ static void oc_process_bos0(std::FILE *_log,ogg_page *_og,
   }
 }
 
+/*The sample rate carried by a Vorbis identification header, or 0 if the packet
+   is not one.
+  This is the only thing the passthrough ever needed out of libvorbis: it turns
+   a granule position into a time, and the rate is all that takes. The reads and
+   the checks mirror _vorbis_unpack_info(), down to using oggpack so the bit
+   order is libvorbis's own.*/
+static long vorbis_id_header_rate(const ogg_packet *_op){
+  oggpack_buffer opb;
+  char           magic[6];
+  long           packtype;
+  long           rate;
+  long           channels;
+  int            bs0;
+  int            bs1;
+  int            i;
+  /*An identification header is only ever the first packet of its stream.*/
+  if(!_op->b_o_s)return 0;
+  /*oggpack counts bytes in an int, and this header is 30 of them.*/
+  if(_op->bytes<0||_op->bytes>INT_MAX)return 0;
+  oggpack_readinit(&opb,_op->packet,static_cast<int>(_op->bytes));
+  packtype=oggpack_read(&opb,8);
+  for(i=0;i<6;i++)magic[i]=static_cast<char>(oggpack_read(&opb,8));
+  if(packtype!=0x01||memcmp(magic,"vorbis",6)!=0)return 0;
+  /*Version, which has to be zero.*/
+  if(oggpack_read(&opb,32)!=0)return 0;
+  channels=oggpack_read(&opb,8);
+  rate=oggpack_read(&opb,32);
+  /*Bitrate upper, nominal and lower, none of which we need.*/
+  oggpack_read(&opb,32);
+  oggpack_read(&opb,32);
+  oggpack_read(&opb,32);
+  bs0=static_cast<int>(oggpack_read(&opb,4));
+  bs1=static_cast<int>(oggpack_read(&opb,4));
+  if(bs0<0||bs1<0)return 0;
+  if(rate<1||channels<1)return 0;
+  if(1<<bs0<64||bs1<bs0||1<<bs1>8192)return 0;
+  /*The framing bit, which also catches a packet that ended early.*/
+  if(oggpack_read(&opb,1)!=1)return 0;
+  return rate;
+}
+
 static void oc_process_bos1(std::FILE *_log,ogg_page *_og,
  rehuff_list &_rehuffs,passthrough_list &_passthroughs,stream_list &_sos){
   ogg_stream_state    test;
   ogg_packet          op;
   th_info             ti;
   int                 theorap;
-  int                 vorbisp;
   size_t              ri;
   ogg_stream_init(&test,ogg_page_serialno(_og));
   ogg_stream_pagein(&test,_og);
@@ -858,17 +896,11 @@ static void oc_process_bos1(std::FILE *_log,ogg_page *_og,
     }
   }
   else{
-    vorbis_info vi;
-    vorbis_info_init(&vi);
-    vorbisp=vorbis_synthesis_headerin(&vi,nullptr,&op);
-    if(vorbisp>=0){
-      // only the identification header has been read here, so the setup that
-      // vorbis_analysis_init needs does not exist yet. upstream called it
-      // anyway, on a shallow copy of this stack local, and then used the
-      // vorbis_dsp_state it had left untouched. the sample rate is the only
-      // thing the passthrough ever needed out of it.
+    long rate;
+    rate=vorbis_id_header_rate(&op);
+    if(rate>0){
       _passthroughs.push_back(
-       std::make_unique<passthrough_ctx>(vi.rate,test.serialno));
+       std::make_unique<passthrough_ctx>(rate,test.serialno));
       passthrough_ctx *passthrough=_passthroughs.back().get();
       stream_ctx_add(_sos,&PASSTHROUGH_VTBL,passthrough);
       passthrough_queuepage(passthrough,_og);
@@ -884,7 +916,6 @@ static void oc_process_bos1(std::FILE *_log,ogg_page *_og,
       stream_ctx_add(_sos,&FORWARD_VTBL,forward);
       passthrough_queuepage(forward,_og);
     }
-    vorbis_info_clear(&vi);
   }
   ogg_stream_clear(&test);
 }

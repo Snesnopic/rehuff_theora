@@ -24,8 +24,15 @@ set(INSTALL_CMAKE_PACKAGE_MODULE OFF CACHE BOOL "" FORCE)
 set(INSTALL_DOCS OFF CACHE BOOL "" FORCE)
 set(INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
 
-add_subdirectory(third_party/ogg EXCLUDE_FROM_ALL)
-add_subdirectory(third_party/vorbis EXCLUDE_FROM_ALL)
+# a parent project may already vendor libogg, and adding a second copy of it
+# would collide on the target names. chisel does exactly that.
+if(NOT TARGET Ogg::ogg)
+    if(TARGET ogg)
+        add_library(Ogg::ogg ALIAS ogg)
+    else()
+        add_subdirectory(third_party/ogg EXCLUDE_FROM_ALL)
+    endif()
+endif()
 
 if(MSVC)
     set(REHUFF_WARNINGS /W4)
@@ -60,7 +67,7 @@ add_library(rehuff_theora_core STATIC
 target_include_directories(rehuff_theora_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
-target_link_libraries(rehuff_theora_core PUBLIC Ogg::ogg Vorbis::vorbis)
+target_link_libraries(rehuff_theora_core PUBLIC Ogg::ogg)
 target_compile_options(rehuff_theora_core PRIVATE ${REHUFF_CODEC_WARNINGS})
 target_compile_definitions(rehuff_theora_core PRIVATE
     REHUFF_THEORA_VERSION="${PROJECT_VERSION}"

@@ -29,7 +29,7 @@ if command -v cppcheck >/dev/null; then
     --suppress=missingIncludeSystem --suppress=unusedFunction \
     --suppress=uninitMemberVarNoCtor \
     --suppress=variableScope \
-    -I include -I third_party/ogg/include -I third_party/vorbis/include \
+    -I include -I third_party/ogg/include \
     "${ours[@]}" include/rehuff_theora.hpp 2>&1 \
     | grep -vE '^\S+: note:' > /tmp/rehuff_cppcheck.$$ || true
   n=$(grep -E ':[0-9]+:[0-9]+: (error|warning|style|performance|portability):' \
