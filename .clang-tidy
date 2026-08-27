@@ -1,4 +1,5 @@
 # only our own sources are linted. every src/*.cpp other than rehuff_theora.cpp
+# and verify.cpp
 # is the vendored theora codec, frozen upstream code, see README.
 #
 # what is switched off, and why:

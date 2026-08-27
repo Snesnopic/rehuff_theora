@@ -63,6 +63,7 @@ add_library(rehuff_theora_core STATIC
     src/recode.cpp
     src/rehuff_theora.cpp
     src/state.cpp
+    src/verify.cpp
 )
 target_include_directories(rehuff_theora_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

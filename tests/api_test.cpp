@@ -84,6 +84,45 @@ int stream_count(const std::string &_path){
   return c;
 }
 
+// runs decode_digest over a whole file
+bool digest_of(const std::string &_path,rehuff_theora::VideoDigest &_d){
+  std::FILE *f=std::fopen(_path.c_str(),"rb");
+  if(f==nullptr)return false;
+  const rehuff_theora::Status st=rehuff_theora::decode_digest(f,_d);
+  std::fclose(f);
+  return st==rehuff_theora::Status::ok;
+}
+
+// copies a file with the picture y offset in the theora identification header
+// moved by two rows, which is what the pic_y defect used to do on every pass
+bool shift_pic_y(const std::string &_in,const std::string &_out){
+  std::FILE *f=std::fopen(_in.c_str(),"rb");
+  if(f==nullptr)return false;
+  std::vector<unsigned char> d;
+  int c;
+  while((c=std::fgetc(f))!=EOF)d.push_back(static_cast<unsigned char>(c));
+  std::fclose(f);
+  // the identification header is the first packet of the first page
+  size_t i;
+  for(i=0;i+34<d.size();i++){
+    if(d[i]=='O'&&d[i+1]=='g'&&d[i+2]=='g'&&d[i+3]=='S'){
+      const size_t p=i+27+d[i+26];
+      if(p+22<d.size()&&d[p]==0x80&&std::memcmp(&d[p+1],"theora",6)==0){
+        if(d[p+21]<2)return false;
+        d[p+21]=static_cast<unsigned char>(d[p+21]-2);
+        std::FILE *o=std::fopen(_out.c_str(),"wb");
+        if(o==nullptr)return false;
+        // the page crc is now wrong; the decoder we call does not check it
+        std::fwrite(d.data(),1,d.size(),o);
+        std::fclose(o);
+        return true;
+      }
+      return false;
+    }
+  }
+  return false;
+}
+
 long file_size(const std::string &_path){
   std::FILE *f=std::fopen(_path.c_str(),"rb");
   if(f==nullptr)return -1;
@@ -120,6 +159,31 @@ static int run_checks(int _argc,char **_argv){
     check(stream_count(skelout)==stream_count(skel),
      "every logical stream survives the rewrite");
     check(file_size(skelout)<file_size(skel),"multiplexed output is smaller");
+  }
+
+  // the digest has to see the crop: this is what dump_video misses, and it is
+  // how a rewritten pic_y gets caught
+  const std::string cropped=data_path(dir,"cropped.ogv");
+  if(file_size(cropped)>0){
+    rehuff_theora::VideoDigest din;
+    rehuff_theora::VideoDigest dout;
+    const std::string croppedout=data_path(tmp,"api_test_cropped.ogv");
+    st=run(cropped,croppedout,rehuff_theora::Options{},&noise);
+    check(st==rehuff_theora::Status::ok,"recompress succeeds on cropped.ogv");
+    check(digest_of(cropped,din),"decode_digest reads the input");
+    check(digest_of(croppedout,dout),"decode_digest reads the output");
+    check(din.streams==1,"one theora stream found");
+    check(din.frames>0,"frames were decoded");
+    check(din==dout,"the rewrite decodes to the same video");
+
+    // shifting the picture by two rows must change the digest, or the check is
+    // blind to exactly the defect it exists to catch
+    const std::string shifted=data_path(tmp,"api_test_shifted.ogv");
+    if(shift_pic_y(cropped,shifted)){
+      rehuff_theora::VideoDigest dshift;
+      check(digest_of(shifted,dshift),"decode_digest reads the shifted file");
+      check(!(din==dshift),"a shifted picture does not compare equal");
+    }
   }
 
   // a truncated file must come back as a status, not as exit()

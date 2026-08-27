@@ -12,3 +12,4 @@ cmake-build-*/
 !tests/data/tiny.ogv
 !tests/data/static.ogv
 !tests/data/skel.ogv
+!tests/data/cropped.ogv

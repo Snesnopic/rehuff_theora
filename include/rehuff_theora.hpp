@@ -81,6 +81,54 @@ struct Options{
 };
 
 /**
+ * @brief What a player would show for the video in an Ogg file.
+ *
+ * Produced by @ref rehuff_theora::decode_digest(). Two files whose digests are
+ * equal decode to the same pictures; the hash covers the **visible** picture of
+ * every frame, that is the region left after the identification header's crop
+ * is applied, so a rewrite that shifted the crop does not compare equal.
+ */
+struct VideoDigest{
+  /** Number of Theora streams decoded. Zero means the file carries no video. */
+  unsigned           streams=0;
+  /** Frames decoded across all of them. */
+  unsigned long long frames=0;
+  /** Hash over the visible picture of every frame, in decode order. */
+  unsigned long long hash=0;
+
+  /** @brief Whether two files decoded to the same video. */
+  friend bool operator==(const VideoDigest &a,const VideoDigest &b) noexcept{
+    return a.streams==b.streams&&a.frames==b.frames&&a.hash==b.hash;
+  }
+};
+
+/**
+ * @brief Decodes the Theora video in an Ogg file and summarises it.
+ *
+ * This is the independent check that a rewrite was lossless: decode both files
+ * and compare the digests. It uses the decoder this library already carries, so
+ * it needs no further dependency, and unlike theora-exp's own `dump_video` it
+ * applies the picture crop, which is what makes it able to see a rewritten
+ * pic_y.
+ *
+ * Non-Theora streams are ignored. The input is read once, forward, so unlike
+ * @ref rehuff_theora::recompress() it does not have to be seekable.
+ *
+ * The stream is not closed; it stays owned by the caller.
+ *
+ * @param in      Ogg input.
+ * @param digest  Receives the summary. Zeroed first.
+ * @param opts    Reserved; only @ref rehuff_theora::Options::log_out is ever
+ *                consulted, and nothing writes to it yet.
+ * @return @ref rehuff_theora::Status::ok on success, otherwise the reason it
+ *         stopped. A file with no Theora stream is @ref
+ *         rehuff_theora::Status::ok with @ref
+ *         rehuff_theora::VideoDigest::streams zero.
+ */
+Status decode_digest(std::FILE *in,VideoDigest &digest,
+ const Options &opts=Options{});
+
+/**
  * @brief Rewrites the Theora streams of an Ogg file with optimal Huffman tables.
  *
  * Non-Theora logical streams are passed through. The input must be seekable:

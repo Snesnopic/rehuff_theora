@@ -778,12 +778,12 @@ static void oc_dec_block_qis_unpack(oc_dec_ctx *_dec){
 typedef int (*oc_token_dec1val_func)(int _token,int _extra_bits);
 
 /*Handles zero run tokens.*/
-static int oc_token_dec1val_zrl(void){
+static int oc_token_dec1val_zrl(int _token,int _extra_bits){
   return 0;
 }
 
 /*Handles 1, -1, 2 and -2 tokens.*/
-static int oc_token_dec1val_const(int _token){
+static int oc_token_dec1val_const(int _token,int _extra_bits){
   static const int CONST_VALS[4]={1,-1,2,-2};
   return CONST_VALS[_token-OC_NDCT_ZRL_TOKEN_MAX];
 }
@@ -822,12 +822,12 @@ static int oc_token_dec1val_cati(int _token,int _extra_bits){
    represents.*/
 static const oc_token_dec1val_func OC_TOKEN_DEC1VAL_TABLE[TH_NDCT_TOKENS-
  OC_NDCT_EOB_TOKEN_MAX]={
-  (oc_token_dec1val_func)oc_token_dec1val_zrl,
-  (oc_token_dec1val_func)oc_token_dec1val_zrl,
-  (oc_token_dec1val_func)oc_token_dec1val_const,
-  (oc_token_dec1val_func)oc_token_dec1val_const,
-  (oc_token_dec1val_func)oc_token_dec1val_const,
-  (oc_token_dec1val_func)oc_token_dec1val_const,
+  oc_token_dec1val_zrl,
+  oc_token_dec1val_zrl,
+  oc_token_dec1val_const,
+  oc_token_dec1val_const,
+  oc_token_dec1val_const,
+  oc_token_dec1val_const,
   oc_token_dec1val_cat2,
   oc_token_dec1val_cat2,
   oc_token_dec1val_cat2,
@@ -838,15 +838,15 @@ static const oc_token_dec1val_func OC_TOKEN_DEC1VAL_TABLE[TH_NDCT_TOKENS-
   oc_token_dec1val_cati,
   oc_token_dec1val_cati,
   oc_token_dec1val_cati,
-  (oc_token_dec1val_func)oc_token_dec1val_zrl,
-  (oc_token_dec1val_func)oc_token_dec1val_zrl,
-  (oc_token_dec1val_func)oc_token_dec1val_zrl,
-  (oc_token_dec1val_func)oc_token_dec1val_zrl,
-  (oc_token_dec1val_func)oc_token_dec1val_zrl,
-  (oc_token_dec1val_func)oc_token_dec1val_zrl,
-  (oc_token_dec1val_func)oc_token_dec1val_zrl,
-  (oc_token_dec1val_func)oc_token_dec1val_zrl,
-  (oc_token_dec1val_func)oc_token_dec1val_zrl
+  oc_token_dec1val_zrl,
+  oc_token_dec1val_zrl,
+  oc_token_dec1val_zrl,
+  oc_token_dec1val_zrl,
+  oc_token_dec1val_zrl,
+  oc_token_dec1val_zrl,
+  oc_token_dec1val_zrl,
+  oc_token_dec1val_zrl,
+  oc_token_dec1val_zrl
 };
 
 /*Returns the decoded value of the given token.
@@ -1092,7 +1092,8 @@ void oc_token_expand_zrl(int _token,int _extra_bits,
 /*Expands a constant, single-value token.*/
 void oc_token_expand_const(int _token,int _extra_bits,
  ogg_int16_t _dct_coeffs[128],int *_zzi){
-  _dct_coeffs[(*_zzi)++]=(ogg_int16_t)oc_token_dec1val_const(_token);
+  _dct_coeffs[(*_zzi)++]=(ogg_int16_t)oc_token_dec1val_const(_token,
+   _extra_bits);
 }
 
 /*Expands category 2 single-valued tokens.*/

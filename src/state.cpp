@@ -870,6 +870,10 @@ void oc_state_frag_copy_c(const oc_theora_state *_state,const int *_fragis,
   int        dst_ystride;
   int        src_framei;
   int        src_ystride;
+  /*Nothing to copy. Worth checking before the indices, because on the first
+     frame of a stream the source reference does not exist yet and its index is
+     -1, which makes reading its stride below undefined.*/
+  if(_nfragis<=0)return;
   dst_framei=_state->ref_frame_idx[_dst_frame];
   src_framei=_state->ref_frame_idx[_src_frame];
   dst_ystride=_state->ref_frame_bufs[dst_framei][_pli].ystride;

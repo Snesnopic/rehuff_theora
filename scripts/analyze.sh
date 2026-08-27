@@ -19,7 +19,7 @@ set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-ours=(src/rehuff_theora.cpp src/main.cpp tests/api_test.cpp)
+ours=(src/rehuff_theora.cpp src/verify.cpp src/main.cpp tests/api_test.cpp)
 status=0
 
 echo "== cppcheck =="

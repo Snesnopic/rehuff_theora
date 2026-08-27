@@ -39,7 +39,7 @@ PROBE
   "$1" -std=c++20 -o "$work/probe" "$work/probe.cpp" >/dev/null 2>&1
 }
 
-ours='^(src/rehuff_theora|src/main|include/rehuff_theora|tests/api_test)'
+ours='^(src/rehuff_theora|src/verify|src/main|include/rehuff_theora|tests/api_test)'
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 status=0
