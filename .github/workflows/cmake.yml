@@ -25,6 +25,9 @@ jobs:
             os: windows-2022
             arch: arm64
             cmake_args: -A ARM64
+            # the runner is x64, so this leg cross compiles and cannot execute
+            # what it built
+            build_only: true
             asset_name: rehuff_theora-windows-arm64
 
           - name: Windows x86
@@ -109,15 +112,18 @@ jobs:
           echo "test=$(find_one rehuff_theora_api_test)" >> "$GITHUB_OUTPUT"
 
       - name: API test
+        if: '!matrix.build_only'
         shell: bash
         run: |
           "${{ steps.bin.outputs.test }}" tests/data "${{ runner.temp }}"
 
       - name: Golden master
+        if: '!matrix.build_only'
         shell: bash
         run: scripts/golden.sh verify "${{ steps.bin.outputs.path }}"
 
       - name: Idempotence
+        if: '!matrix.build_only'
         shell: bash
         run: scripts/golden.sh idempotence "${{ steps.bin.outputs.path }}"
 

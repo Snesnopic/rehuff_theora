@@ -30,6 +30,8 @@ add_subdirectory(third_party/vorbis EXCLUDE_FROM_ALL)
 if(MSVC)
     set(REHUFF_WARNINGS /W4)
     set(REHUFF_CODEC_WARNINGS /W0)
+    # fopen and friends are the portable spelling; the _s variants are not
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 else()
     set(REHUFF_WARNINGS -Wall -Wextra)
     # the codec is vendored from theora-exp and kept frozen, see README
