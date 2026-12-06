@@ -72,7 +72,7 @@ jobs:
             asset_name: rehuff_theora-darwin-x64
 
           - name: macOS ARM64
-            os: macos-14
+            os: macos-15
             arch: arm64
             asset_name: rehuff_theora-darwin-arm64
 
