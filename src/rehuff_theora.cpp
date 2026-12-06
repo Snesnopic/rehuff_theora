@@ -667,8 +667,9 @@ static void write_pages(stream_list &_sos,int _flush,FILE *_out){
       }
     }
     /*If everyone has a data page, or we are flushing the last pages and
-       there's at least one, write out the earliest.*/
-    if(nready==ntimed||_flush&&nready>0){
+       there's at least one, write out the earliest.
+      With no timed stream nothing is ready: min_si is still -1.*/
+    if(nready>0&&(nready==ntimed||_flush)){
       (*_sos[min_si].vtbl->writepage)(_sos[min_si].ctx,_out);
     }
     else break;
