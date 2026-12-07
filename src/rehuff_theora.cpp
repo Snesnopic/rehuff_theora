@@ -1260,8 +1260,10 @@ Status recompress(std::FILE *infile,std::FILE *outfile,const Options &_opts){
       The rest of the streams will write theirs out as they come to them.*/
     write_pages(sos,1,outfile);
     /*Don't leak the page that stopped BOS parsing; get it into the
-       appropriate stream.*/
-    if(queue_page(sos,&og)<0){
+       appropriate stream.
+      Only when one did: at the end of the file og is still the last BOS page,
+       pointing into sync memory that buffer_data has since freed.*/
+    if(done&&queue_page(sos,&og)<0){
       oc_logf(_log,"Error: Could not re-encode a frame; the output would be "
        "truncated.\n");
       ogg_sync_clear(&oy);
